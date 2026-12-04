@@ -17,8 +17,10 @@ const _kProvider = 'ai_provider';
 const _kBaseUrl = 'ai_base_url';
 const _kApiKey = 'ai_api_key';
 const _kModel = 'ai_model';
-const _kHistory = 'ai_chat_history';
-const _maxStored = 200; // 本地最多保留的对话条数
+const _kSessions = 'ai_chat_sessions_v1';
+const _kHistory = 'ai_chat_history'; // 旧版单会话字段，仅用于迁移
+const _maxStored = 200; // 每条会话最多保留的消息数
+const _maxSessions = 20; // 最多保留的会话数
 const _maxContext = 20; // 每次请求携带的历史条数
 
 String _ym(DateTime d) =>
@@ -97,17 +99,267 @@ class AiConfigNotifier extends StateNotifier<AiConfig> {
 }
 
 // ---------------------------------------------------------------------------
-// 聊天会话
+// 聊天会话（多对话）
 // ---------------------------------------------------------------------------
 
-class ChatState {
-  const ChatState({this.messages = const [], this.sending = false});
+/// 一条对话会话
+class ChatSession {
+  const ChatSession({
+    required this.id,
+    required this.title,
+    required this.messages,
+    required this.updatedAt,
+  });
 
+  final String id;
+  final String title;
+  final List<AiMessage> messages;
+  final int updatedAt;
+
+  ChatSession copyWith({
+    String? title,
+    List<AiMessage>? messages,
+    int? updatedAt,
+  }) =>
+      ChatSession(
+        id: id,
+        title: title ?? this.title,
+        messages: messages ?? this.messages,
+        updatedAt: updatedAt ?? this.updatedAt,
+      );
+
+  Map<String, dynamic> toJson() => {
+        'id': id,
+        'title': title,
+        'updatedAt': updatedAt,
+        'messages': [for (final m in messages) m.toJson()],
+      };
+
+  static ChatSession fromJson(Map<String, dynamic> j) {
+    final msgs = ((j['messages'] as List?) ?? const [])
+        .whereType<Map<String, dynamic>>()
+        .map(AiMessage.fromJson)
+        .toList();
+    final at = (j['updatedAt'] as num?)?.toInt() ??
+        (msgs.isEmpty ? DateTime.now().millisecondsSinceEpoch : msgs.last.at);
+    return ChatSession(
+      id: j['id'] as String? ?? 'c-$at',
+      title: j['title'] as String? ?? sessionTitle(msgs),
+      messages: msgs,
+      updatedAt: at,
+    );
+  }
+}
+
+/// 用第一条用户消息生成会话标题
+String sessionTitle(List<AiMessage> messages) {
+  for (final m in messages) {
+    if (m.role != 'user') continue;
+    final one = m.content.replaceAll(RegExp(r'\s+'), ' ').trim();
+    if (one.isEmpty) continue;
+    const max = 18;
+    return one.length > max ? '${one.substring(0, max)}…' : one;
+  }
+  return '新对话';
+}
+
+/// 会话列表里的预览文案（剔除指令块，单行截断）
+String sessionPreview(List<AiMessage> messages) {
+  if (messages.isEmpty) return '还没有消息';
+  final last = messages.last;
+  final prefix = last.role == 'user' ? '我：' : '小獭：';
+  var text = last.content
+      .replaceAll(RegExp(r'```otter[\s\S]*?```'), '')
+      .replaceAll(RegExp(r'\s+'), ' ')
+      .trim();
+  if (text.isEmpty) text = '[指令]';
+  const max = 30;
+  return prefix + (text.length > max ? '${text.substring(0, max)}…' : text);
+}
+
+int _sessionSeq = 0;
+
+ChatSession _emptySession(int at) => ChatSession(
+      // 同毫秒内删除再新建也保证 id 唯一
+      id: 'c-$at-${_sessionSeq++}',
+      title: '新对话',
+      messages: const <AiMessage>[],
+      updatedAt: at,
+    );
+
+/// 多会话的纯逻辑容器（不依赖 Flutter / Riverpod，便于单测）
+class ChatSessions {
+  ChatSessions({List<ChatSession>? sessions, String? activeId})
+      : _sessions = List<ChatSession>.from(sessions ?? const <ChatSession>[]),
+        activeId = activeId ?? '' {
+    if (_sessions.isEmpty) {
+      _sessions.add(_emptySession(DateTime.now().millisecondsSinceEpoch));
+    }
+    if (!_sessions.any((s) => s.id == activeId)) {
+      this.activeId = ordered.first.id;
+    }
+  }
+
+  final List<ChatSession> _sessions;
+  String activeId;
+
+  /// 按最近更新排序的只读快照
+  List<ChatSession> get ordered {
+    final list = List<ChatSession>.from(_sessions)
+      ..sort((a, b) => b.updatedAt.compareTo(a.updatedAt));
+    return List.unmodifiable(list);
+  }
+
+  ChatSession? get active {
+    for (final s in _sessions) {
+      if (s.id == activeId) return s;
+    }
+    return null;
+  }
+
+  List<AiMessage> get messages => active?.messages ?? const <AiMessage>[];
+
+  /// 新建会话并切过去，返回新 id
+  String create({int? now}) {
+    final at = now ?? DateTime.now().millisecondsSinceEpoch;
+    final s = _emptySession(at);
+    _sessions.add(s);
+    activeId = s.id;
+    _trim();
+    return s.id;
+  }
+
+  bool switchTo(String id) {
+    if (!_sessions.any((s) => s.id == id)) return false;
+    activeId = id;
+    return true;
+  }
+
+  /// 删除会话；返回删除的是否为当前会话
+  bool delete(String id) {
+    final idx = _sessions.indexWhere((s) => s.id == id);
+    if (idx < 0) return false;
+    final wasActive = id == activeId;
+    _sessions.removeAt(idx);
+    if (_sessions.isEmpty) {
+      _sessions.add(_emptySession(DateTime.now().millisecondsSinceEpoch));
+      activeId = _sessions.first.id;
+    } else if (wasActive) {
+      activeId = ordered.first.id;
+    }
+    return wasActive;
+  }
+
+  void clearActive({int? now}) {
+    final idx = _sessions.indexWhere((s) => s.id == activeId);
+    if (idx < 0) return;
+    _sessions[idx] = _sessions[idx].copyWith(
+      messages: const <AiMessage>[],
+      title: '新对话',
+      updatedAt: now ?? DateTime.now().millisecondsSinceEpoch,
+    );
+  }
+
+  /// 往当前会话追加消息（自动命名 / 截断 / 更新时间）
+  void appendToActive(List<AiMessage> added, {int? now}) {
+    if (added.isEmpty) return;
+    final idx = _sessions.indexWhere((s) => s.id == activeId);
+    if (idx < 0) return;
+    final s = _sessions[idx];
+    final all = [...s.messages, ...added];
+    final trimmed =
+        all.length > _maxStored ? all.sublist(all.length - _maxStored) : all;
+    _sessions[idx] = s.copyWith(
+      messages: trimmed,
+      title: s.title == '新对话' ? sessionTitle(trimmed) : s.title,
+      updatedAt: now ?? DateTime.now().millisecondsSinceEpoch,
+    );
+  }
+
+  void _trim() {
+    if (_sessions.length <= _maxSessions) return;
+    final keep = ordered.take(_maxSessions).toList();
+    if (!keep.any((s) => s.id == activeId)) {
+      keep.removeLast();
+      keep.add(_sessions.firstWhere((s) => s.id == activeId));
+    }
+    _sessions
+      ..clear()
+      ..addAll(keep);
+  }
+
+  Map<String, dynamic> toJson() => {
+        'activeId': activeId,
+        'sessions': [for (final s in _sessions) s.toJson()],
+      };
+
+  static ChatSessions fromJson(Map<String, dynamic> j) {
+    final list = ((j['sessions'] as List?) ?? const [])
+        .whereType<Map<String, dynamic>>()
+        .map(ChatSession.fromJson)
+        .toList();
+    return ChatSessions(
+      sessions: list,
+      activeId: j['activeId'] as String?,
+    );
+  }
+
+  /// 读取持久化数据；旧版单会话历史自动迁移为一条会话
+  static Future<ChatSessions> load(SharedPreferences p) async {
+    final raw = p.getString(_kSessions);
+    if (raw != null) {
+      try {
+        return fromJson(jsonDecode(raw) as Map<String, dynamic>);
+      } catch (_) {/* 损坏则退回迁移逻辑 */}
+    }
+    final legacy = p.getString(_kHistory);
+    if (legacy != null) {
+      try {
+        final msgs = (jsonDecode(legacy) as List)
+            .whereType<Map<String, dynamic>>()
+            .map(AiMessage.fromJson)
+            .toList();
+        final at = msgs.isEmpty
+            ? DateTime.now().millisecondsSinceEpoch
+            : msgs.last.at;
+        final s = ChatSession(
+          id: 'c-migrated-$at',
+          title: sessionTitle(msgs),
+          messages: msgs,
+          updatedAt: at,
+        );
+        return ChatSessions(sessions: [s], activeId: s.id);
+      } catch (_) {/* 损坏则新建空会话 */}
+    }
+    return ChatSessions(sessions: const [], activeId: '');
+  }
+}
+
+class ChatState {
+  const ChatState({
+    this.sessions = const [],
+    this.activeId = '',
+    this.messages = const [],
+    this.sending = false,
+  });
+
+  final List<ChatSession> sessions;
+  final String activeId;
   final List<AiMessage> messages;
   final bool sending;
 
-  ChatState copyWith({List<AiMessage>? messages, bool? sending}) =>
-      ChatState(messages: messages ?? this.messages, sending: sending ?? this.sending);
+  ChatState copyWith({
+    List<ChatSession>? sessions,
+    String? activeId,
+    List<AiMessage>? messages,
+    bool? sending,
+  }) =>
+      ChatState(
+        sessions: sessions ?? this.sessions,
+        activeId: activeId ?? this.activeId,
+        messages: messages ?? this.messages,
+        sending: sending ?? this.sending,
+      );
 }
 
 final chatProvider = StateNotifierProvider<ChatNotifier, ChatState>((ref) {
@@ -121,43 +373,83 @@ class ChatNotifier extends StateNotifier<ChatState> {
 
   final Ref _ref;
   final AiService _svc = AiService();
+  ChatSessions? _sessions;
 
   Future<void> _load() async {
     final p = await SharedPreferences.getInstance();
-    final raw = p.getString(_kHistory);
-    if (raw == null) return;
-    try {
-      final list = (jsonDecode(raw) as List)
-          .map((e) => AiMessage.fromJson(e as Map<String, dynamic>))
-          .toList();
-      if (!mounted) return;
-      state = state.copyWith(messages: list);
-    } catch (_) {/* 历史损坏则丢弃 */}
+    _sessions = await ChatSessions.load(p);
+    _publish();
+    await _persist(); // 先把迁移结果写回新格式
+    await p.remove(_kHistory); // 再清旧字段，避免下次重复迁移
+  }
+
+  void _publish({bool? sending}) {
+    final store = _sessions;
+    if (store == null || !mounted) return;
+    state = ChatState(
+      sessions: store.ordered,
+      activeId: store.activeId,
+      messages: store.messages,
+      sending: sending ?? state.sending,
+    );
   }
 
   Future<void> _persist() async {
+    final store = _sessions;
+    if (store == null) return;
     final p = await SharedPreferences.getInstance();
-    final trimmed =
-        state.messages.length > _maxStored
-            ? state.messages.sublist(state.messages.length - _maxStored)
-            : state.messages;
-    await p.setString(
-        _kHistory, jsonEncode([for (final m in trimmed) m.toJson()]));
+    await p.setString(_kSessions, jsonEncode(store.toJson()));
+  }
+
+  /// 新建对话并切过去
+  Future<void> newSession() async {
+    if (_sessions == null || state.sending) return;
+    _sessions!.create();
+    _publish();
+    await _persist();
+  }
+
+  /// 切换对话
+  Future<bool> switchSession(String id) async {
+    if (_sessions == null || state.sending) return false;
+    final ok = _sessions!.switchTo(id);
+    if (ok) {
+      _publish();
+      await _persist();
+    }
+    return ok;
+  }
+
+  /// 删除对话（删掉当前会话时自动切到最近一条）
+  Future<void> deleteSession(String id) async {
+    if (_sessions == null || state.sending) return;
+    _sessions!.delete(id);
+    _publish();
+    await _persist();
+  }
+
+  /// 清空当前对话
+  Future<void> clear() async {
+    if (_sessions == null || state.sending) return;
+    _sessions!.clearActive();
+    _publish();
+    await _persist();
   }
 
   /// 发送一条用户消息；出错时以 assistant 气泡回显错误提示
   Future<void> send(String text, String systemPrompt) async {
     final content = text.trim();
-    if (content.isEmpty || state.sending) return;
+    final store = _sessions;
+    if (content.isEmpty || state.sending || store == null) return;
 
-    final history = [
-      ...state.messages,
+    store.appendToActive([
       AiMessage(
           role: 'user',
           content: content,
           at: DateTime.now().millisecondsSinceEpoch),
-    ];
-    state = state.copyWith(messages: history, sending: true);
+    ]);
+    final history = store.messages;
+    _publish(sending: true);
     await _persist();
 
     try {
@@ -168,38 +460,26 @@ class ChatNotifier extends StateNotifier<ChatState> {
             ? history.sublist(history.length - _maxContext)
             : history,
       );
-      state = state.copyWith(
-          messages: [...history, reply], sending: false);
+      store.appendToActive([reply]);
+      _publish(sending: false);
     } on AiException catch (e) {
-      state = state.copyWith(
-        messages: [
-          ...history,
-          AiMessage(
-              role: 'assistant',
-              content: '⚠️ ${e.message}',
-              at: DateTime.now().millisecondsSinceEpoch),
-        ],
-        sending: false,
-      );
+      store.appendToActive([
+        AiMessage(
+            role: 'assistant',
+            content: '⚠️ ${e.message}',
+            at: DateTime.now().millisecondsSinceEpoch),
+      ]);
+      _publish(sending: false);
     } catch (_) {
-      state = state.copyWith(
-        messages: [
-          ...history,
-          AiMessage(
-              role: 'assistant',
-              content: '⚠️ 出错了，请稍后再试',
-              at: DateTime.now().millisecondsSinceEpoch),
-        ],
-        sending: false,
-      );
+      store.appendToActive([
+        AiMessage(
+            role: 'assistant',
+            content: '⚠️ 出错了，请稍后再试',
+            at: DateTime.now().millisecondsSinceEpoch),
+      ]);
+      _publish(sending: false);
     }
     await _persist();
-  }
-
-  Future<void> clear() async {
-    state = const ChatState();
-    final p = await SharedPreferences.getInstance();
-    await p.remove(_kHistory);
   }
 }
 

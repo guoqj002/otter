@@ -125,6 +125,27 @@ class _OtterChatPageState extends ConsumerState<OtterChatPage> {
     if (!ok) _toast('这台设备暂不可用语音播报');
   }
 
+  /// 切换 / 新建 / 删除会话后，清掉只属于原会话的页面临时状态
+  void _resetForSessionChange() {
+    _input.clear();
+    _done.clear();
+    _ignored.clear();
+    _focus.unfocus();
+    _voice.stopSpeaking();
+  }
+
+  void _showSessions() {
+    showModalBottomSheet(
+      context: context,
+      isScrollControlled: true,
+      showDragHandle: true,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+      ),
+      builder: (_) => _SessionSheet(onChanged: _resetForSessionChange),
+    );
+  }
+
   /// 执行一条指令
   Future<void> _runAction(int msgIdx, int idx, OtterAction a) async {
     try {
@@ -192,28 +213,20 @@ class _OtterChatPageState extends ConsumerState<OtterChatPage> {
             },
           ),
           IconButton(
-            tooltip: '清空对话',
-            icon: const Icon(Icons.refresh_rounded),
-            onPressed: chat.messages.isEmpty || chat.sending
+            tooltip: '新建对话',
+            icon: const Icon(Icons.add_comment_rounded),
+            onPressed: chat.sending
                 ? null
                 : () async {
-                    final ok = await showDialog<bool>(
-                      context: context,
-                      builder: (ctx) => AlertDialog(
-                        title: const Text('清空对话'),
-                        content: const Text('确定要清空与小獭的全部对话记录吗？'),
-                        actions: [
-                          TextButton(
-                              onPressed: () => Navigator.pop(ctx, false),
-                              child: const Text('取消')),
-                          FilledButton(
-                              onPressed: () => Navigator.pop(ctx, true),
-                              child: const Text('清空')),
-                        ],
-                      ),
-                    );
-                    if (ok == true) ref.read(chatProvider.notifier).clear();
+                    await ref.read(chatProvider.notifier).newSession();
+                    _resetForSessionChange();
+                    _toast('已新建对话');
                   },
+          ),
+          IconButton(
+            tooltip: '对话列表',
+            icon: const Icon(Icons.forum_outlined),
+            onPressed: chat.sending ? null : _showSessions,
           ),
         ],
       ),
@@ -339,6 +352,213 @@ class _OtterChatPageState extends ConsumerState<OtterChatPage> {
             ),
           ),
         ],
+      ),
+    );
+  }
+}
+
+// ---------------------------------------------------------------------------
+// 对话列表：新建 / 切换 / 删除 / 清空
+// ---------------------------------------------------------------------------
+
+/// 相对时间标签（今天 / 昨天 / M/D）
+String _relativeTime(int at, DateTime now) {
+  final d = DateTime.fromMillisecondsSinceEpoch(at);
+  final hm =
+      '${d.hour.toString().padLeft(2, '0')}:${d.minute.toString().padLeft(2, '0')}';
+  if (d.year == now.year && d.month == now.month && d.day == now.day) {
+    return '今天 $hm';
+  }
+  final y = now.subtract(const Duration(days: 1));
+  if (d.year == y.year && d.month == y.month && d.day == y.day) return '昨天';
+  return '${d.month}/${d.day}';
+}
+
+class _SessionSheet extends ConsumerWidget {
+  const _SessionSheet({required this.onChanged});
+
+  /// 会话发生变化后通知页面重置输入与指令状态
+  final VoidCallback onChanged;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final chat = ref.watch(chatProvider);
+    final scheme = Theme.of(context).colorScheme;
+    final now = DateTime.now();
+    final notifier = ref.read(chatProvider.notifier);
+
+    Future<void> confirmDelete(BuildContext ctx, ChatSession s) async {
+      final ok = await showDialog<bool>(
+        context: ctx,
+        builder: (dctx) => AlertDialog(
+          title: const Text('删除对话'),
+          content: Text('确定要删除「${s.title}」吗？删除后无法恢复。'),
+          actions: [
+            TextButton(
+                onPressed: () => Navigator.pop(dctx, false),
+                child: const Text('取消')),
+            FilledButton(
+                style: FilledButton.styleFrom(backgroundColor: scheme.error),
+                onPressed: () => Navigator.pop(dctx, true),
+                child: const Text('删除')),
+          ],
+        ),
+      );
+      if (ok != true) return;
+      await notifier.deleteSession(s.id);
+      onChanged();
+    }
+
+    Future<void> confirmClear(BuildContext ctx) async {
+      final ok = await showDialog<bool>(
+        context: ctx,
+        builder: (dctx) => AlertDialog(
+          title: const Text('清空当前对话'),
+          content: const Text('确定清空当前对话的全部消息吗？会话本身会保留。'),
+          actions: [
+            TextButton(
+                onPressed: () => Navigator.pop(dctx, false),
+                child: const Text('取消')),
+            FilledButton(
+                onPressed: () => Navigator.pop(dctx, true),
+                child: const Text('清空')),
+          ],
+        ),
+      );
+      if (ok != true) return;
+      await notifier.clear();
+      onChanged();
+      if (ctx.mounted) Navigator.pop(ctx);
+    }
+
+    return SafeArea(
+      child: ConstrainedBox(
+        constraints: BoxConstraints(
+          maxHeight: MediaQuery.of(context).size.height * 0.78,
+        ),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(20, 4, 16, 8),
+              child: Row(
+                children: [
+                  Text('对话列表',
+                      style: Theme.of(context)
+                          .textTheme
+                          .titleMedium
+                          ?.copyWith(fontWeight: FontWeight.bold)),
+                  const Spacer(),
+                  Text('${chat.sessions.length} 个',
+                      style: Theme.of(context)
+                          .textTheme
+                          .labelLarge
+                          ?.copyWith(color: scheme.onSurfaceVariant)),
+                ],
+              ),
+            ),
+            Flexible(
+              child: chat.sessions.isEmpty
+                  ? const Padding(
+                      padding: EdgeInsets.all(32),
+                      child: Text('还没有对话，点下面「新建对话」开始吧'),
+                    )
+                  : ListView.separated(
+                      shrinkWrap: true,
+                      padding: const EdgeInsets.symmetric(horizontal: 8),
+                      itemCount: chat.sessions.length,
+                      separatorBuilder: (_, __) => const SizedBox(height: 2),
+                      itemBuilder: (ctx, i) {
+                        final s = chat.sessions[i];
+                        final active = s.id == chat.activeId;
+                        return Container(
+                          decoration: BoxDecoration(
+                            color: active
+                                ? scheme.primaryContainer.withValues(alpha: 0.45)
+                                : null,
+                            borderRadius: BorderRadius.circular(12),
+                          ),
+                          child: ListTile(
+                            leading: Icon(
+                              active
+                                  ? Icons.forum_rounded
+                                  : Icons.forum_outlined,
+                              color: active
+                                  ? scheme.primary
+                                  : scheme.onSurfaceVariant,
+                            ),
+                            title: Row(
+                              children: [
+                                Expanded(
+                                  child: Text(
+                                    s.title,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: TextStyle(
+                                      fontWeight: active
+                                          ? FontWeight.bold
+                                          : FontWeight.normal,
+                                      color: active
+                                          ? scheme.primary
+                                          : scheme.onSurface,
+                                    ),
+                                  ),
+                                ),
+                                if (active)
+                                  Padding(
+                                    padding: const EdgeInsets.only(left: 6),
+                                    child: Text(
+                                      '当前',
+                                      style: Theme.of(context)
+                                          .textTheme
+                                          .labelSmall
+                                          ?.copyWith(color: scheme.primary),
+                                    ),
+                                  ),
+                              ],
+                            ),
+                            subtitle: Text(
+                              '${sessionPreview(s.messages)} · ${_relativeTime(s.updatedAt, now)} · ${s.messages.length} 条',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                            trailing: IconButton(
+                              tooltip: '删除对话',
+                              icon: Icon(Icons.delete_outline_rounded,
+                                  size: 20,
+                                  color: scheme.onSurfaceVariant),
+                              onPressed: () => confirmDelete(ctx, s),
+                            ),
+                            onTap: () async {
+                              await notifier.switchSession(s.id);
+                              onChanged();
+                              if (ctx.mounted) Navigator.pop(ctx);
+                            },
+                          ),
+                        );
+                      },
+                    ),
+            ),
+            const Divider(height: 1),
+            ListTile(
+              leading: Icon(Icons.add_comment_rounded, color: scheme.primary),
+              title: const Text('新建对话'),
+              onTap: () async {
+                await notifier.newSession();
+                onChanged();
+                if (context.mounted) Navigator.pop(context);
+              },
+            ),
+            ListTile(
+              leading: Icon(Icons.delete_sweep_outlined,
+                  color: scheme.onSurfaceVariant),
+              title: const Text('清空当前对话'),
+              subtitle: const Text('保留会话，只清空消息'),
+              onTap: () => confirmClear(context),
+            ),
+            const SizedBox(height: 8),
+          ],
+        ),
       ),
     );
   }
