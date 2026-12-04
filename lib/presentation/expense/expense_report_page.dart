@@ -47,6 +47,11 @@ class ExpenseReportPage extends ConsumerWidget {
                               month: Dates.fmt(anchor).substring(0, 7),
                             )),
                         const SizedBox(height: 14),
+                        _SectionCard(
+                            title: '本月收支日历',
+                            child: _ExpenseCalendar(
+                                month: anchor, daily: dailySeries(list))),
+                        const SizedBox(height: 14),
                       ] else if (mode == ExpensePeriodMode.year) ...[
                         _SectionCard(
                             title: '每月收支趋势',
@@ -54,6 +59,12 @@ class ExpenseReportPage extends ConsumerWidget {
                               series: monthlySeries(list),
                               year: anchor.year,
                             )),
+                        const SizedBox(height: 14),
+                        _SectionCard(
+                            title: '年度月历总览',
+                            child: _YearCalendar(
+                                year: anchor.year,
+                                monthly: monthlySeries(list))),
                         const SizedBox(height: 14),
                       ],
                       _CategoryRankCard(
@@ -551,6 +562,239 @@ class _TrendPainter extends CustomPainter {
       }
     }
     return false;
+  }
+}
+
+// --------------------------------------------------------------- 收支日历
+
+/// 月历：每天一格，紫色=当天有支出（显示支出额），绿色=仅有收入（显示收入额）
+class _ExpenseCalendar extends StatelessWidget {
+  const _ExpenseCalendar({required this.month, required this.daily});
+
+  final DateTime month; // 锚点（年月有效）
+  final Map<String, (int, int)> daily; // 'YYYY-MM-DD' -> (income, expense)
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    final first = DateTime(month.year, month.month, 1);
+    final daysInMonth = DateTime(month.year, month.month + 1, 0).day;
+    final leading = first.weekday - 1; // 周一为第一列
+    final cells = <int?>[
+      for (var i = 0; i < leading; i++) null,
+      for (var d = 1; d <= daysInMonth; d++) d,
+    ];
+    while (cells.length % 7 != 0) {
+      cells.add(null);
+    }
+    final todayKey = Dates.fmt(DateTime.now());
+
+    return Column(
+      children: [
+        Row(
+          children: [
+            for (final w in const ['一', '二', '三', '四', '五', '六', '日'])
+              Expanded(
+                child: Center(
+                  child: Text('周$w',
+                      style: TextStyle(
+                          fontSize: 10.5, color: scheme.onSurfaceVariant)),
+                ),
+              ),
+          ],
+        ),
+        const SizedBox(height: 4),
+        for (var r = 0; r < cells.length / 7; r++)
+          Row(
+            children: [
+              for (var c = 0; c < 7; c++)
+                Expanded(child: _cell(cells[r * 7 + c], todayKey, scheme)),
+            ],
+          ),
+        const SizedBox(height: 6),
+        Row(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            Container(
+                width: 8,
+                height: 8,
+                decoration: BoxDecoration(
+                    color: AppColors.seed.withValues(alpha: 0.25),
+                    shape: BoxShape.circle)),
+            const SizedBox(width: 4),
+            const Text('有支出', style: TextStyle(fontSize: 11)),
+            const SizedBox(width: 14),
+            Container(
+                width: 8,
+                height: 8,
+                decoration: BoxDecoration(
+                    color: AppColors.success.withValues(alpha: 0.25),
+                    shape: BoxShape.circle)),
+            const SizedBox(width: 4),
+            const Text('仅有收入', style: TextStyle(fontSize: 11)),
+          ],
+        ),
+      ],
+    );
+  }
+
+  Widget _cell(int? day, String todayKey, ColorScheme scheme) {
+    if (day == null) return const SizedBox(height: 52);
+    final key =
+        '${month.year}-${month.month.toString().padLeft(2, '0')}-${day.toString().padLeft(2, '0')}';
+    final v = daily[key];
+    final has = v != null;
+    final (income, expense) = has ? v : (0, 0);
+    final isToday = key == todayKey;
+
+    final Color bg;
+    final Color valColor;
+    final String value;
+    if (has && expense > 0) {
+      bg = AppColors.seed.withValues(alpha: 0.16);
+      valColor = AppColors.seed;
+      value = '-${_compact(expense)}';
+    } else if (has && income > 0) {
+      bg = AppColors.success.withValues(alpha: 0.16);
+      valColor = AppColors.success;
+      value = '+${_compact(income)}';
+    } else {
+      bg = Colors.transparent;
+      valColor = scheme.onSurfaceVariant;
+      value = '';
+    }
+
+    return Container(
+      height: 52,
+      margin: const EdgeInsets.all(1.5),
+      decoration: BoxDecoration(
+        color: bg,
+        borderRadius: BorderRadius.circular(8),
+        border: isToday
+            ? Border.all(color: AppColors.seed, width: 1.4)
+            : null,
+      ),
+      padding: const EdgeInsets.symmetric(vertical: 4),
+      child: Column(
+        mainAxisAlignment: MainAxisAlignment.center,
+        children: [
+          Text('$day',
+              style: TextStyle(
+                  fontSize: 11.5,
+                  fontWeight: has ? FontWeight.w700 : FontWeight.w400,
+                  color: has ? scheme.onSurface : scheme.onSurfaceVariant)),
+          const SizedBox(height: 2),
+          Text(value,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                  fontSize: 9.5,
+                  fontWeight: FontWeight.w600,
+                  color: valColor)),
+        ],
+      ),
+    );
+  }
+
+  static String _compact(int cents) {
+    final v = cents / 100.0;
+    if (v >= 10000) return '${(v / 10000).toStringAsFixed(1)}万';
+    if (v >= 1000) return '${(v / 1000).toStringAsFixed(1)}k';
+    return v % 1 == 0 ? v.toStringAsFixed(0) : v.toStringAsFixed(1);
+  }
+}
+
+/// 年历：12 个月块总览，每月显示收入 / 支出合计，支出最高的月份高亮
+class _YearCalendar extends StatelessWidget {
+  const _YearCalendar({required this.year, required this.monthly});
+
+  final int year;
+  final Map<String, (int, int)> monthly; // 'YYYY-MM' -> (income, expense)
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    final data = <(int, int, int)>[]; // (month, income, expense)
+    var maxExpense = 0;
+    for (var m = 1; m <= 12; m++) {
+      final v = monthly['$year-${m.toString().padLeft(2, '0')}'];
+      final (income, expense) = v ?? (0, 0);
+      data.add((m, income, expense));
+      if (expense > maxExpense) maxExpense = expense;
+    }
+
+    return Column(
+      children: [
+        for (var r = 0; r < 3; r++)
+          Padding(
+            padding: const EdgeInsets.only(bottom: 6),
+            child: Row(
+              children: [
+                for (var c = 0; c < 4; c++)
+                  Expanded(child: _block(data[r * 4 + c], maxExpense, scheme)),
+              ],
+            ),
+          ),
+      ],
+    );
+  }
+
+  Widget _block((int, int, int) e, int maxExpense, ColorScheme scheme) {
+    final (m, income, expense) = e;
+    final has = income > 0 || expense > 0;
+    final isTop = maxExpense > 0 && expense == maxExpense;
+    return Container(
+      height: 62,
+      margin: const EdgeInsets.all(2.5),
+      padding: const EdgeInsets.symmetric(vertical: 5, horizontal: 4),
+      decoration: BoxDecoration(
+        color: !has
+            ? Colors.transparent
+            : expense > 0
+                ? AppColors.seed.withValues(alpha: isTop ? 0.2 : 0.1)
+                : AppColors.success.withValues(alpha: 0.1),
+        borderRadius: BorderRadius.circular(10),
+        border: isTop
+            ? Border.all(color: AppColors.seed, width: 1.4)
+            : has
+                ? Border.all(color: AppColors.seed.withValues(alpha: 0.15))
+                : null,
+      ),
+      child: Column(
+        mainAxisAlignment: MainAxisAlignment.center,
+        children: [
+          Text('$m 月',
+              style: TextStyle(
+                  fontSize: 11.5,
+                  fontWeight: has ? FontWeight.w700 : FontWeight.w400,
+                  color: has ? scheme.onSurface : scheme.onSurfaceVariant)),
+          const SizedBox(height: 3),
+          if (expense > 0)
+            Text('-${_compact(expense)}',
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(
+                    fontSize: 10,
+                    fontWeight: FontWeight.w600,
+                    color: AppColors.seed)),
+          if (income > 0)
+            Text('+${_compact(income)}',
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(
+                    fontSize: 10,
+                    fontWeight: FontWeight.w600,
+                    color: AppColors.success)),
+        ],
+      ),
+    );
+  }
+
+  static String _compact(int cents) {
+    final v = cents / 100.0;
+    if (v >= 10000) return '${(v / 10000).toStringAsFixed(1)}万';
+    if (v >= 1000) return '${(v / 1000).toStringAsFixed(1)}k';
+    return v % 1 == 0 ? v.toStringAsFixed(0) : v.toStringAsFixed(1);
   }
 }
 
