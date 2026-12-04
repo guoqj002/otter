@@ -88,7 +88,32 @@ class _OtterChatPageState extends ConsumerState<OtterChatPage> {
     }
 
     await _voice.stopSpeaking();
+
+    // 主动申请权限：speech_to_text 内部那次申请在用户拒绝/永久拒绝后无法恢复，
+    // 这里先明确拿到三态结果，分别给出可操作的引导。
     setState(() => _startingVoice = true);
+    final perm = await _voice.requestMicPermission();
+    if (!mounted) return;
+
+    if (perm == MicPermissionState.permanentlyDenied) {
+      setState(() => _startingVoice = false);
+      _showPermissionDialog(
+        title: '需要麦克风权限',
+        message: '你之前拒绝了录音权限且选了「不再询问」，小獭听不到你说话。'
+            '请到系统设置里打开「水獭管家」的麦克风权限，再回来试试～',
+        openSettings: true,
+      );
+      return;
+    }
+    if (perm == MicPermissionState.denied) {
+      setState(() => _startingVoice = false);
+      _showPermissionDialog(
+        title: '需要麦克风权限',
+        message: '语音输入需要录音权限。请在接下来的系统弹窗里点「允许」，小獭才能听到你说话～',
+        openSettings: false,
+      );
+      return;
+    }
 
     final ok = await _voice.startListening(
       onResult: (text, isFinal) {
@@ -117,6 +142,34 @@ class _OtterChatPageState extends ConsumerState<OtterChatPage> {
     setState(() {
       _startingVoice = false;
       _listening = ok;
+    });
+  }
+
+  /// 权限引导对话框：[openSettings] 为真时提供「去设置」按钮
+  void _showPermissionDialog({
+    required String title,
+    required String message,
+    required bool openSettings,
+  }) {
+    showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text(title),
+        content: Text(message),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('知道了'),
+          ),
+          if (openSettings)
+            FilledButton(
+              onPressed: () => Navigator.pop(ctx, true),
+              child: const Text('去设置'),
+            ),
+        ],
+      ),
+    ).then((go) async {
+      if (go == true) await _voice.openAppSettings();
     });
   }
 

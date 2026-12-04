@@ -2,6 +2,21 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:fitstreak/application/services/voice_service.dart';
 
 void main() {
+  group('麦克风权限三态', () {
+    test('已授权 → granted', () {
+      expect(micStateFrom(true, false), MicPermissionState.granted);
+      expect(micStateFrom(true, true), MicPermissionState.granted);
+    });
+
+    test('拒绝但可再申请 → denied', () {
+      expect(micStateFrom(false, false), MicPermissionState.denied);
+    });
+
+    test('永久拒绝（不再询问）→ permanentlyDenied', () {
+      expect(micStateFrom(false, true), MicPermissionState.permanentlyDenied);
+    });
+  });
+
   group('ttsClean', () {
     test('去掉 otter 指令块，只念正文', () {
       const raw = '''

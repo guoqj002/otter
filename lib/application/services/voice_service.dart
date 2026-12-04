@@ -1,7 +1,23 @@
 import 'package:flutter_tts/flutter_tts.dart';
+import 'package:permission_handler/permission_handler.dart' as ph;
 import 'package:speech_to_text/speech_recognition_error.dart';
 import 'package:speech_to_text/speech_recognition_result.dart';
 import 'package:speech_to_text/speech_to_text.dart';
+
+/// 麦克风权限结果，交给 UI 决定如何提示 / 引导
+enum MicPermissionState {
+  granted, // 已授权，可以开始识别
+  denied, // 被拒绝但还能再弹系统框（用户点「允许」即可）
+  permanentlyDenied, // 勾选了「不再询问」，只能去系统设置页开启
+}
+
+/// 把 permission_handler 的状态归约成 UI 三态（纯函数，便于单测）
+MicPermissionState micStateFrom(bool isGranted, bool isPermanentlyDenied) =>
+    isGranted
+        ? MicPermissionState.granted
+        : isPermanentlyDenied
+            ? MicPermissionState.permanentlyDenied
+            : MicPermissionState.denied;
 
 /// 小獭的音色风格
 ///
@@ -123,7 +139,25 @@ class VoiceService {
 
   // ------------------------------------------------------------- 语音识别
 
-  /// 初始化识别引擎（含权限申请）。返回是否可用。
+  /// 主动申请麦克风权限（不依赖 speech_to_text 内部那次申请）。
+  /// 这样即使用户之前拒绝过、或勾了「不再询问」，也能明确给出引导方向。
+  Future<MicPermissionState> requestMicPermission() async {
+    try {
+      final status = await ph.Permission.microphone.request();
+      return micStateFrom(status.isGranted, status.isPermanentlyDenied);
+    } catch (_) {
+      // 权限插件异常时退回让 speech_to_text 自己尝试
+      return MicPermissionState.granted;
+    }
+  }
+
+  /// 跳转到系统设置页（引导用户手动开启被永久拒绝的权限）
+  Future<bool> openAppSettings() => ph.openAppSettings();
+
+  /// 初始化识别引擎。返回是否可用。
+  ///
+  /// 注意：这里不缓存失败结果。权限被拒绝时 `_sttReady` 会保持 false，
+  /// 用户去系统设置授权回来后能重新初始化（修复授权后仍不可用的问题）。
   Future<bool> initStt() async {
     if (_sttReady) return true;
     try {
@@ -192,7 +226,7 @@ class VoiceService {
         'error_network' || 'error_network_timeout' =>
           '语音识别服务连接失败，请检查网络或系统语音服务',
         'error_permission' || 'error_insufficient_permissions' =>
-          '没有麦克风权限，请到系统设置里允许录音',
+          '没有麦克风权限，请在弹窗里允许录音，或到系统设置里开启',
         'error_busy' => '语音识别正忙，稍后再试',
         'error_language_not_supported' => '系统缺少中文语音识别，请先安装中文语音包',
         _ => '语音识别出错了，请再试一次',
