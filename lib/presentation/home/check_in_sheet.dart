@@ -39,6 +39,40 @@ class _CheckInSheetState extends State<CheckInSheet> {
 
   String _fmt(double v) => v == v.roundToDouble() ? v.toInt().toString() : v.toString();
 
+  /// 快捷数量按钮：高对比文字 + 描边 + 选中态，解决数值看不清的问题。
+  Widget _quickValueChip(double q, HabitModel habit, Color accent, ColorScheme scheme) {
+    final label = '${_fmt(q)}${habit.unit ?? ''}';
+    final selected = _fmt(q) == _controller.text.trim();
+    return Material(
+      color: Colors.transparent,
+      child: InkWell(
+        onTap: () => setState(() => _controller.text = _fmt(q)),
+        borderRadius: BorderRadius.circular(AppRadius.sm),
+        child: AnimatedContainer(
+          duration: const Duration(milliseconds: 150),
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+          decoration: BoxDecoration(
+            color: selected ? AppColors.seedDeep : scheme.surface,
+            borderRadius: BorderRadius.circular(AppRadius.sm),
+            border: Border.all(
+              color: selected ? AppColors.seedDeep : accent.withValues(alpha: 0.45),
+              width: selected ? 1.5 : 1,
+            ),
+          ),
+          child: Text(
+            label,
+            style: TextStyle(
+              fontSize: 14.5,
+              fontWeight: FontWeight.w700,
+              color: selected ? scheme.onPrimary : scheme.onSurface,
+              fontFeatures: const [FontFeature.tabularFigures()],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final habit = widget.habit;
@@ -112,24 +146,37 @@ class _CheckInSheetState extends State<CheckInSheet> {
               ),
             ],
           ),
-          const SizedBox(height: 14),
+          const SizedBox(height: 16),
+          Text(
+            '快捷选择',
+            style: TextStyle(
+              fontSize: 12,
+              fontWeight: FontWeight.w600,
+              color: scheme.onSurfaceVariant,
+            ),
+          ),
+          const SizedBox(height: 10),
           Wrap(
-            spacing: 8,
+            spacing: 10,
+            runSpacing: 10,
             children: [
               for (final q in quick.toSet())
-                ActionChip(
-                  label: Text('${_fmt(q)}${habit.unit ?? ''}'),
-                  onPressed: () {
-                    setState(() => _controller.text = _fmt(q));
-                  },
-                ),
+                _quickValueChip(q, habit, color, scheme),
             ],
           ),
           const SizedBox(height: 22),
           SizedBox(
             width: double.infinity,
             child: FilledButton(
-              style: FilledButton.styleFrom(backgroundColor: color),
+              style: FilledButton.styleFrom(
+                backgroundColor: AppColors.seedDeep,
+                foregroundColor: Colors.white,
+                padding: const EdgeInsets.symmetric(vertical: 14),
+                textStyle: const TextStyle(
+                  fontSize: 15,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
               onPressed: () {
                 final v = double.tryParse(_controller.text.trim());
                 if (v == null || v <= 0) {

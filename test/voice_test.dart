@@ -15,6 +15,43 @@ void main() {
     test('永久拒绝（不再询问）→ permanentlyDenied', () {
       expect(micStateFrom(false, true), MicPermissionState.permanentlyDenied);
     });
+
+    test('权限请求超时是独立状态，便于 UI 引导去系统设置', () {
+      expect(MicPermissionState.values, contains(MicPermissionState.requestTimeout));
+    });
+  });
+
+  group('语音服务诊断', () {
+    test('SttInfo 能区分服务超时与确实没有服务', () {
+      const unavailable = SttInfo(
+        ready: false,
+        hasChineseLocale: false,
+        localeId: 'zh_CN',
+      );
+      const timedOut = SttInfo(
+        ready: false,
+        hasChineseLocale: false,
+        localeId: 'zh_CN',
+        timedOut: true,
+      );
+      expect(unavailable.timedOut, isFalse);
+      expect(timedOut.timedOut, isTrue);
+    });
+  });
+
+  group('locale 归一化', () {
+    test('下划线 / 大小写 / 连字符统一', () {
+      expect(normalizeLocale('zh_CN'), 'zh-cn');
+      expect(normalizeLocale('zh-CN'), 'zh-cn');
+      expect(normalizeLocale('cmn-Hans_CN'), 'cmn-hans-cn');
+      expect(normalizeLocale('ZH_cn'), 'zh-cn');
+    });
+
+    test('不同厂商的中文写法能互相匹配', () {
+      expect(normalizeLocale('zh_CN'), normalizeLocale('zh-CN'));
+      expect(normalizeLocale('cmn-Hans-CN'), normalizeLocale('cmn-Hans_CN'));
+      expect(normalizeLocale('zh_CN') == normalizeLocale('en-US'), isFalse);
+    });
   });
 
   group('ttsClean', () {

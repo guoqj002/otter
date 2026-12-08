@@ -21,15 +21,28 @@ class MainShell extends StatelessWidget {
     final index = _indexOf(context);
     final scheme = Theme.of(context).colorScheme;
 
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+
     return Scaffold(
       body: child,
-      bottomNavigationBar: NavigationBar(
+      bottomNavigationBar: Container(
+        decoration: BoxDecoration(
+          color: isDark ? const Color(0xFF1E2128) : Colors.white,
+          border: Border(
+            top: BorderSide(
+              color: isDark ? const Color(0xFF32363F) : const Color(0xFFF0EAE3),
+              width: 1,
+            ),
+          ),
+        ),
+        child: NavigationBar(
         selectedIndex: index,
-        height: 64,
+        height: 68,
         labelBehavior: NavigationDestinationLabelBehavior.alwaysShow,
-        backgroundColor: Theme.of(context).brightness == Brightness.dark
-            ? const Color(0xFF1F2937)
-            : Colors.white,
+        backgroundColor: Colors.transparent,
+        surfaceTintColor: Colors.transparent,
+        elevation: 0,
+        shadowColor: Colors.transparent,
         indicatorColor: scheme.primaryContainer,
         onDestinationSelected: (i) {
           switch (i) {
@@ -79,6 +92,7 @@ class MainShell extends StatelessWidget {
             label: '我的',
           ),
         ],
+        ),
       ),
     );
   }

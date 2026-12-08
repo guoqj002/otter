@@ -69,35 +69,36 @@ class _HabitCheckInTileState extends State<HabitCheckInTile>
       scale: _scale,
       child: Material(
         color: done
-            ? color.withValues(alpha: isDark ? 0.13 : 0.07)
-            : (isDark ? const Color(0xFF1F2937) : Colors.white),
-        borderRadius: BorderRadius.circular(16),
+            ? color.withValues(alpha: isDark ? 0.12 : 0.06)
+            : (isDark ? const Color(0xFF1E2128) : Colors.white),
+        borderRadius: BorderRadius.circular(AppRadius.md),
+        elevation: 0,
         child: InkWell(
-          borderRadius: BorderRadius.circular(16),
+          borderRadius: BorderRadius.circular(AppRadius.md),
           onTap: widget.onTap,
           onLongPress: widget.onOpenDetail,
           child: Container(
-            padding: const EdgeInsets.fromLTRB(14, 12, 10, 12),
+            padding: const EdgeInsets.fromLTRB(14, 13, 12, 13),
             decoration: BoxDecoration(
-              borderRadius: BorderRadius.circular(16),
+              borderRadius: BorderRadius.circular(AppRadius.md),
               border: Border.all(
                 color: widget.highlight && !done
-                    ? color.withValues(alpha: 0.55)
-                    : (isDark ? const Color(0xFF374151) : const Color(0xFFE7E5E4)),
-                width: widget.highlight && !done ? 1.5 : 1,
+                    ? color.withValues(alpha: 0.6)
+                    : (isDark ? const Color(0xFF32363F) : const Color(0xFFF0EAE3)),
+                width: widget.highlight && !done ? 1.6 : 1,
               ),
             ),
             child: Row(
               children: [
                 Container(
-                  width: 46,
-                  height: 46,
+                  width: 48,
+                  height: 48,
                   alignment: Alignment.center,
                   decoration: BoxDecoration(
-                    color: color.withValues(alpha: done ? 0.18 : 0.10),
-                    borderRadius: BorderRadius.circular(13),
+                    color: color.withValues(alpha: done ? 0.18 : 0.11),
+                    borderRadius: BorderRadius.circular(AppRadius.sm),
                   ),
-                  child: HabitIconArtImage(code: habit.iconCode, size: 38),
+                  child: HabitIconArtImage(code: habit.iconCode, size: 39),
                 ),
                 const SizedBox(width: 13),
                 Expanded(
@@ -147,18 +148,19 @@ class _HabitCheckInTileState extends State<HabitCheckInTile>
                   IconButton(
                     tooltip: '撤销打卡',
                     onPressed: widget.onUndo,
-                    icon: Icon(Icons.check_circle_rounded, color: color, size: 28),
+                    icon: Icon(Icons.check_circle_rounded, color: color, size: 30),
                   )
                 else
                   Container(
-                    width: 34,
-                    height: 34,
-                    margin: const EdgeInsets.only(right: 4),
+                    width: 38,
+                    height: 38,
+                    margin: const EdgeInsets.only(right: 2),
                     decoration: BoxDecoration(
                       shape: BoxShape.circle,
-                      border: Border.all(color: color.withValues(alpha: 0.45), width: 2),
+                      color: color.withValues(alpha: 0.14),
+                      border: Border.all(color: color.withValues(alpha: 0.5), width: 1.5),
                     ),
-                    child: Icon(Icons.add_rounded, size: 20, color: color),
+                    child: Icon(Icons.add_rounded, size: 22, color: color),
                   ),
               ],
             ),

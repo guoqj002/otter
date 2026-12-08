@@ -1,3 +1,6 @@
+import 'dart:async';
+
+import 'package:flutter/services.dart';
 import 'package:flutter_tts/flutter_tts.dart';
 import 'package:permission_handler/permission_handler.dart' as ph;
 import 'package:speech_to_text/speech_recognition_error.dart';
@@ -9,6 +12,7 @@ enum MicPermissionState {
   granted, // 已授权，可以开始识别
   denied, // 被拒绝但还能再弹系统框（用户点「允许」即可）
   permanentlyDenied, // 勾选了「不再询问」，只能去系统设置页开启
+  requestTimeout, // 厂商系统没有响应权限弹窗（荣耀/华为部分机型）
 }
 
 /// 把 permission_handler 的状态归约成 UI 三态（纯函数，便于单测）
@@ -18,6 +22,33 @@ MicPermissionState micStateFrom(bool isGranted, bool isPermanentlyDenied) =>
         : isPermanentlyDenied
             ? MicPermissionState.permanentlyDenied
             : MicPermissionState.denied;
+
+/// 语音识别引擎的诊断信息（供设置页/聊天页展示与引导）
+class SttInfo {
+  const SttInfo({
+    required this.ready,
+    required this.hasChineseLocale,
+    required this.localeId,
+    this.timedOut = false,
+  });
+
+  /// 引擎是否初始化成功（false 表示设备没有任何可用识别服务）
+  final bool ready;
+
+  /// 设备返回的 locale 列表里是否有中文。
+  /// 注意：这里只反映「设备端识别器」，在线识别支持的语言无法通过 API 枚举。
+  final bool hasChineseLocale;
+
+  /// 实际下发给识别引擎的 locale
+  final String localeId;
+
+  /// 平台调用超时（荣耀/华为等机型上系统语音服务可能长时间不返回）
+  final bool timedOut;
+}
+
+/// 归一化 locale 标识：zh_CN / zh-CN / cmn-Hans_CN 统一成小写连字符形式，
+/// 便于在不同厂商的写法之间做匹配（纯函数，便于单测）。
+String normalizeLocale(String s) => s.replaceAll('_', '-').toLowerCase();
 
 /// 小獭的音色风格
 ///
@@ -117,6 +148,15 @@ class OtterVoice {
 class VoiceService {
   VoiceService();
 
+  static const MethodChannel _channel = MethodChannel('com.fitstreak.fitstreak/voice');
+
+  /// 荣耀/华为等机型上系统语音服务可能长时间不返回，所有平台调用都设上限。
+  static const Duration _permissionTimeout = Duration(seconds: 8);
+  static const Duration _initTimeout = Duration(seconds: 8);
+  static const Duration _localeTimeout = Duration(seconds: 4);
+  static const Duration _listenTimeout = Duration(seconds: 8);
+  static const Duration _settingsTimeout = Duration(seconds: 5);
+
   final SpeechToText _stt = SpeechToText();
   final FlutterTts _tts = FlutterTts();
 
@@ -135,7 +175,59 @@ class VoiceService {
   void Function(String message)? _onError;
   void Function(bool listening)? _onStatus;
 
+  /// 实际下发给识别引擎的 locale。不同厂商服务对 zh_CN / zh-CN / cmn-Hans-CN
+  /// 的接受度不同，这里优先用设备自己列出的中文 locale。
+  String _sttLocaleId = 'zh_CN';
+
+  /// 设备返回的 locale 列表里是否存在中文（仅反映设备端识别器）
+  bool _hasChineseLocale = false;
+
+  String? _lastError;
+  DateTime? _lastErrorAt;
+
+  /// 上一次初始化是否超时（用于区分「没有服务」和「服务没响应」）
+  bool _lastInitTimedOut = false;
+
   bool get isListening => _stt.isListening;
+
+  /// 诊断识别引擎状态，供设置页展示「语音服务是否可用 / 是否支持中文」
+  Future<SttInfo> inspectStt() async {
+    final ready = await initStt();
+    return SttInfo(
+      ready: ready,
+      hasChineseLocale: _hasChineseLocale,
+      localeId: _sttLocaleId,
+      timedOut: _lastInitTimedOut,
+    );
+  }
+
+  /// 打开系统「语音输入 / 输入法」设置页，让用户安装或切换支持中文的语音服务。
+  /// 国内设备常见情况是系统默认识别服务为 Google，离线/在线都不可用，
+  /// 需要在系统设置里改用讯飞/百度/搜狗/厂商自带语音。
+  Future<bool> openVoiceInputSettings() async {
+    try {
+      return await _channel
+              .invokeMethod<bool>('openVoiceInputSettings')
+              .timeout(_settingsTimeout) ??
+          false;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  /// 错误去重：speech_to_text 在 cancelOnError 下可能连续抛同一错误，
+  /// 600ms 内的相同提示只回调一次，避免重复 toast。
+  void _emitError(String message) {
+    final now = DateTime.now();
+    if (message == _lastError &&
+        _lastErrorAt != null &&
+        now.difference(_lastErrorAt!).inMilliseconds < 600) {
+      return;
+    }
+    _lastError = message;
+    _lastErrorAt = now;
+    _onError?.call(message);
+  }
 
   // ------------------------------------------------------------- 语音识别
 
@@ -143,11 +235,26 @@ class VoiceService {
   /// 这样即使用户之前拒绝过、或勾了「不再询问」，也能明确给出引导方向。
   Future<MicPermissionState> requestMicPermission() async {
     try {
-      final status = await ph.Permission.microphone.request();
+      final status = await ph.Permission.microphone
+          .request()
+          .timeout(_permissionTimeout);
       return micStateFrom(status.isGranted, status.isPermanentlyDenied);
+    } on TimeoutException {
+      // 部分荣耀/华为机型权限弹窗由厂商系统接管，插件长时间拿不到结果。
+      // 不在这里死等，交给 UI 引导用户去系统设置手动开启。
+      return MicPermissionState.requestTimeout;
     } catch (_) {
-      // 权限插件异常时退回让 speech_to_text 自己尝试
-      return MicPermissionState.granted;
+      // 插件异常时再读一次当前状态，仍失败则按超时处理，避免 UI 永久转圈。
+      try {
+        final status = await ph.Permission.microphone
+            .status
+            .timeout(_permissionTimeout);
+        return micStateFrom(status.isGranted, status.isPermanentlyDenied);
+      } on TimeoutException {
+        return MicPermissionState.requestTimeout;
+      } catch (_) {
+        return MicPermissionState.requestTimeout;
+      }
     }
   }
 
@@ -160,18 +267,56 @@ class VoiceService {
   /// 用户去系统设置授权回来后能重新初始化（修复授权后仍不可用的问题）。
   Future<bool> initStt() async {
     if (_sttReady) return true;
+    _lastInitTimedOut = false;
     try {
-      _sttReady = await _stt.initialize(
-        onError: (SpeechRecognitionError e) =>
-            _onError?.call(_mapError(e.errorMsg)),
-        onStatus: (s) => _onStatus?.call(s == 'listening'),
-        debugLogging: false,
-      );
+      _sttReady = await _stt
+          .initialize(
+            onError: (SpeechRecognitionError e) =>
+                _emitError(_mapError(e.errorMsg)),
+            onStatus: (s) => _onStatus?.call(s == 'listening'),
+            debugLogging: false,
+          )
+          .timeout(_initTimeout);
+      if (_sttReady) await _resolveChineseLocale();
       return _sttReady;
+    } on TimeoutException {
+      _sttReady = false;
+      _lastInitTimedOut = true;
+      return false;
     } catch (_) {
       _sttReady = false;
       return false;
     }
+  }
+
+  /// 从设备列出的 locale 里挑一个中文的，作为 listen 的 localeId。
+  /// 不同服务写法不一（zh_CN / zh-CN / cmn-Hans-CN），做归一化匹配后
+  /// 回传设备原始标识，避免硬编码格式被某些服务拒绝。
+  Future<void> _resolveChineseLocale() async {
+    try {
+      final list = await _stt.locales().timeout(_localeTimeout);
+      if (list.isEmpty) return;
+      for (final target in const ['zh-CN', 'cmn-Hans-CN', 'zh-Hans-CN']) {
+        for (final l in list) {
+          if (normalizeLocale(l.localeId) == normalizeLocale(target)) {
+            _sttLocaleId = l.localeId;
+            _hasChineseLocale = true;
+            return;
+          }
+        }
+      }
+      for (final l in list) {
+        final n = normalizeLocale(l.localeId);
+        if (n.startsWith('zh') || n.startsWith('cmn')) {
+          _sttLocaleId = l.localeId;
+          _hasChineseLocale = true;
+          return;
+        }
+      }
+    } on TimeoutException {
+      // locale 查询超时不否定引擎本身，只是退回默认 zh_CN。
+      _lastInitTimedOut = true;
+    } catch (_) {/* 设备没返回 locale 列表时保持默认 zh_CN */}
   }
 
   /// 开始聆听；[onResult] 会收到临时结果（isFinal=false）与最终结果，
@@ -181,29 +326,38 @@ class VoiceService {
     required void Function(String message) onError,
     void Function(bool listening)? onStatus,
   }) async {
-    final ok = await initStt();
-    if (!ok) {
-      onError('这台设备没有可用的语音识别服务，请检查系统语音输入是否开启');
-      return false;
-    }
     _onError = onError;
     _onStatus = onStatus;
+    final ok = await initStt();
+    if (!ok) {
+      _emitError(_lastInitTimedOut
+          ? '系统语音服务响应超时，请改用「云端语音识别」或直接用键盘输入'
+          : '这台设备没有可用的语音识别服务，请在「语音设置」里安装/开启中文语音输入');
+      return false;
+    }
     try {
-      await _stt.listen(
-        listenOptions: SpeechListenOptions(
-          localeId: 'zh_CN',
-          listenMode: ListenMode.dictation,
-          partialResults: true,
-          cancelOnError: true,
-          listenFor: const Duration(seconds: 30),
-          pauseFor: const Duration(seconds: 3),
-        ),
-        onResult: (SpeechRecognitionResult r) =>
-            onResult(r.recognizedWords, r.finalResult),
-      );
+      await _stt
+          .listen(
+            listenOptions: SpeechListenOptions(
+              localeId: _sttLocaleId,
+              listenMode: ListenMode.dictation,
+              partialResults: true,
+              cancelOnError: true,
+              listenFor: const Duration(seconds: 30),
+              pauseFor: const Duration(seconds: 3),
+            ),
+            onResult: (SpeechRecognitionResult r) =>
+                onResult(r.recognizedWords, r.finalResult),
+          )
+          .timeout(_listenTimeout);
       return true;
+    } on TimeoutException {
+      // 超时后尽量清理挂起的会话，避免下次调用卡在 busy。
+      unawaited(cancelListening());
+      _emitError('语音识别启动超时：系统语音服务没有响应，请改用「云端语音识别」或键盘输入');
+      return false;
     } catch (_) {
-      onError('语音识别启动失败，请稍后再试');
+      _emitError('语音识别启动失败，请稍后再试');
       return false;
     }
   }
@@ -224,7 +378,8 @@ class VoiceService {
         'error_no_match' => '没听清，再说一次吧',
         'error_speech_timeout' => '没听到声音，点麦克风再试一次',
         'error_network' || 'error_network_timeout' =>
-          '语音识别服务连接失败，请检查网络或系统语音服务',
+          '系统语音服务连接失败：可能没网，或设备缺少可用的中文语音识别服务，'
+          '点「语音设置」安装/切换中文语音输入法，或直接用键盘输入',
         'error_permission' || 'error_insufficient_permissions' =>
           '没有麦克风权限，请在弹窗里允许录音，或到系统设置里开启',
         'error_busy' => '语音识别正忙，稍后再试',

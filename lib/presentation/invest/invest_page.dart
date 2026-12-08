@@ -232,52 +232,109 @@ class _SummaryCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final netColor = profitColorOf(stats.netCents);
     return Container(
-      padding: const EdgeInsets.all(18),
+      width: double.infinity,
+      padding: const EdgeInsets.fromLTRB(20, 18, 20, 20),
       decoration: BoxDecoration(
-        gradient: LinearGradient(
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-          colors: [
-            AppColors.seed.withValues(alpha: 0.14),
-            AppColors.seed.withValues(alpha: 0.04),
-          ],
+        borderRadius: BorderRadius.circular(AppRadius.lg),
+        color: isDark ? const Color(0xFF1E2128) : Colors.white,
+        boxShadow: AppShadows.soft(context),
+        border: Border.all(
+          color: isDark ? const Color(0xFF32363F) : const Color(0xFFF0EAE3),
         ),
-        borderRadius: BorderRadius.circular(18),
-        border: Border.all(color: AppColors.seed.withValues(alpha: 0.2)),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Row(
             children: [
-              Text('盈利 +${fmtCents(stats.profitCents)}',
-                  style: const TextStyle(
-                      fontSize: 13.5,
-                      fontWeight: FontWeight.w700,
-                      color: InvestPage.profitColor)),
-              const SizedBox(width: 16),
-              Text('亏损 -${fmtCents(stats.lossCents)}',
-                  style: const TextStyle(
-                      fontSize: 13.5,
-                      fontWeight: FontWeight.w700,
-                      color: InvestPage.lossColor)),
-              const Spacer(),
-              Text('${stats.count} 笔',
+              Icon(Icons.account_balance_rounded,
+                  size: 16, color: scheme.onSurfaceVariant),
+              const SizedBox(width: 6),
+              Text('净盈亏',
                   style: TextStyle(
-                      fontSize: 12.5, color: scheme.onSurfaceVariant)),
+                      fontSize: 12.5,
+                      fontWeight: FontWeight.w600,
+                      color: scheme.onSurfaceVariant)),
+              const Spacer(),
+              Text('${stats.count} 笔记录',
+                  style: TextStyle(
+                      fontSize: 12, color: scheme.onSurfaceVariant)),
             ],
           ),
-          const SizedBox(height: 10),
+          const SizedBox(height: 8),
           Text(
-            '净盈亏 ${stats.netCents < 0 ? '-' : '+'}${fmtCents(stats.netCents.abs())}',
-            style: Theme.of(context).textTheme.headlineMedium?.copyWith(
-                  fontWeight: FontWeight.w800,
-                  color: profitColorOf(stats.netCents),
+            '${stats.netCents < 0 ? '-' : '+'}${fmtCents(stats.netCents.abs())}',
+            style: TextStyle(
+              fontSize: 34,
+              fontWeight: FontWeight.w800,
+              color: netColor,
+              letterSpacing: -1,
+              fontFeatures: const [FontFeature.tabularFigures()],
+            ),
+          ),
+          const SizedBox(height: 16),
+          Row(
+            children: [
+              Expanded(
+                child: _miniStat(
+                  context,
+                  icon: Icons.trending_up_rounded,
+                  label: '累计盈利',
+                  value: '+${fmtCents(stats.profitCents)}',
+                  color: InvestPage.profitColor,
                 ),
+              ),
+              Container(
+                width: 1,
+                height: 34,
+                color: scheme.outlineVariant.withValues(alpha: 0.5),
+              ),
+              Expanded(
+                child: _miniStat(
+                  context,
+                  icon: Icons.trending_down_rounded,
+                  label: '累计亏损',
+                  value: '-${fmtCents(stats.lossCents)}',
+                  color: InvestPage.lossColor,
+                ),
+              ),
+            ],
           ),
         ],
       ),
+    );
+  }
+
+  Widget _miniStat(
+    BuildContext context, {
+    required IconData icon,
+    required String label,
+    required String value,
+    required Color color,
+  }) {
+    final scheme = Theme.of(context).colorScheme;
+    return Row(
+      children: [
+        Icon(icon, size: 16, color: color),
+        const SizedBox(width: 8),
+        Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(label,
+                style: TextStyle(fontSize: 11.5, color: scheme.onSurfaceVariant)),
+            const SizedBox(height: 2),
+            Text(value,
+                style: TextStyle(
+                    fontSize: 14,
+                    fontWeight: FontWeight.w700,
+                    color: color,
+                    fontFeatures: const [FontFeature.tabularFigures()])),
+          ],
+        ),
+      ],
     );
   }
 }

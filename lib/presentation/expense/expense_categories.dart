@@ -15,7 +15,7 @@ class ExpenseCategory {
 
 /// 支出分类
 const kExpenseCategories = <ExpenseCategory>[
-  ExpenseCategory('food', '餐饮', Icons.restaurant_rounded, Color(0xFFEF8A3C)),
+  ExpenseCategory('food', '餐饮', Icons.restaurant_rounded, Color(0xFFF08A3C)),
   ExpenseCategory('traffic', '交通', Icons.directions_bus_rounded, Color(0xFF0EA5E9)),
   ExpenseCategory('shop', '购物', Icons.shopping_bag_rounded, Color(0xFF8B5CF6)),
   ExpenseCategory('fun', '娱乐', Icons.sports_esports_rounded, Color(0xFFEC4899)),

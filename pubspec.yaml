@@ -1,7 +1,7 @@
 name: fitstreak
 description: "水獭管家 - 习惯打卡 + 记账 + 理财 + AI 管家的个人 App，本地优先。"
 publish_to: 'none'
-version: 2.6.5+25
+version: 2.8.0+30
 
 environment:
   sdk: ^3.13.0
@@ -45,6 +45,9 @@ dependencies:
   speech_to_text: ^7.5.0
   flutter_tts: ^4.2.5
   permission_handler: 11.3.0
+  # 火山引擎云端流式语音识别（豆包同源方案）
+  record: ^7.2.0
+  web_socket_channel: ^3.0.1
 
 dev_dependencies:
   flutter_test:

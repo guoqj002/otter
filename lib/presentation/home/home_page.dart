@@ -328,44 +328,70 @@ class _HomeHeader extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final now = DateTime.now();
-    final scheme = Theme.of(context).colorScheme;
 
     return Padding(
-      padding: const EdgeInsets.fromLTRB(20, 12, 20, 4),
+      padding: const EdgeInsets.fromLTRB(16, 12, 16, 4),
       child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Row(
-            children: [
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      '${now.month}月${now.day}日 · 周${Dates.weekdayNames[now.weekday - 1]}',
-                      style: TextStyle(
-                        fontSize: 12.5,
-                        color: scheme.onSurfaceVariant,
-                        letterSpacing: 0.2,
-                      ),
-                    ),
-                    const SizedBox(height: 4),
-                    Text(
-                      allDone
-                          ? '今天全部完成 🎉'
-                          : (total == 0 ? '今天轻松一下' : '还有 ${total - done} 项待完成'),
-                      style: const TextStyle(
-                        fontSize: 24,
-                        fontWeight: FontWeight.w800,
-                        letterSpacing: -0.5,
-                      ),
-                    ),
-                  ],
-                ),
+          Container(
+            width: double.infinity,
+            padding: const EdgeInsets.fromLTRB(20, 20, 20, 18),
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(AppRadius.lg),
+              gradient: const LinearGradient(
+                colors: [AppColors.gradientStart, AppColors.gradientEnd],
+                begin: Alignment.topLeft,
+                end: Alignment.bottomRight,
               ),
-              ProgressRing(done: done, total: total),
-            ],
+              boxShadow: AppShadows.soft(context),
+            ),
+            child: Row(
+              children: [
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        '${now.month}月${now.day}日 · 周${Dates.weekdayNames[now.weekday - 1]}',
+                        style: TextStyle(
+                          fontSize: 12.5,
+                          color: Colors.white.withValues(alpha: 0.85),
+                          letterSpacing: 0.3,
+                        ),
+                      ),
+                      const SizedBox(height: 7),
+                      Text(
+                        allDone
+                            ? '今天全部完成 🎉'
+                            : (total == 0 ? '今天轻松一下' : '今天也要元气满满'),
+                        style: const TextStyle(
+                          fontSize: 23,
+                          fontWeight: FontWeight.w800,
+                          color: Colors.white,
+                          letterSpacing: -0.5,
+                        ),
+                      ),
+                      const SizedBox(height: 6),
+                      Text(
+                        allDone
+                            ? '太棒了，继续保持这个节奏'
+                            : (total == 0
+                                ? '给自己放个小假吧'
+                                : '还有 $total 项待完成，加油'),
+                        style: TextStyle(
+                          fontSize: 13,
+                          color: Colors.white.withValues(alpha: 0.9),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(width: 12),
+                ProgressRing(done: done, total: total, onColor: true, size: 66),
+              ],
+            ),
           ),
-          const SizedBox(height: 6),
           child,
         ],
       ),

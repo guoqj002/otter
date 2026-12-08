@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../application/providers/ai_providers.dart';
+import '../../application/providers/asr_providers.dart';
 import '../../application/providers/voice_providers.dart';
 import '../../application/services/ai_service.dart';
 import '../../application/services/otter_actions.dart';
@@ -28,6 +29,12 @@ class _OtterChatPageState extends ConsumerState<OtterChatPage> {
   bool _listening = false;
   bool _startingVoice = false;
 
+  /// 本次识别是否已经失败（避免异步 error 把按钮卡在「聆听中」）
+  bool _sttFailed = false;
+
+  /// 当前是否走火山引擎云端识别（用于停止时分派）
+  bool _cloudListening = false;
+
   late final VoiceService _voice;
 
   @override
@@ -38,6 +45,7 @@ class _OtterChatPageState extends ConsumerState<OtterChatPage> {
 
   @override
   void dispose() {
+    if (_cloudListening) ref.read(volcAsrServiceProvider).stop();
     _voice.cancelListening();
     _voice.stopSpeaking();
     _input.dispose();
@@ -62,7 +70,11 @@ class _OtterChatPageState extends ConsumerState<OtterChatPage> {
 
     await _voice.stopSpeaking();
     if (_listening) {
-      await _voice.stopListening();
+      if (_cloudListening) {
+        await ref.read(volcAsrServiceProvider).stop();
+      } else {
+        await _voice.stopListening();
+      }
       if (mounted) setState(() => _listening = false);
     }
 
@@ -78,23 +90,39 @@ class _OtterChatPageState extends ConsumerState<OtterChatPage> {
     await _voice.speak(last.content);
   }
 
-  /// 语音输入：点一下开始，再说一次即结束（静音 3 秒或到 30 秒自动结束）
+  /// 语音输入：点一下开始，再说一次即结束。
+  /// 优先走火山引擎云端识别（配置且可用），否则回退系统语音识别。
   Future<void> _toggleListen() async {
     if (_startingVoice) return;
     if (_listening) {
-      await _voice.stopListening();
+      if (_cloudListening) {
+        await ref.read(volcAsrServiceProvider).stop();
+      } else {
+        await _voice.stopListening();
+      }
       if (mounted) setState(() => _listening = false);
       return;
     }
 
     await _voice.stopSpeaking();
+    _sttFailed = false;
 
-    // 主动申请权限：speech_to_text 内部那次申请在用户拒绝/永久拒绝后无法恢复，
-    // 这里先明确拿到三态结果，分别给出可操作的引导。
+    // 主动申请权限：无论云端还是系统识别，录音都需要麦克风权限。
     setState(() => _startingVoice = true);
     final perm = await _voice.requestMicPermission();
     if (!mounted) return;
 
+    if (perm == MicPermissionState.requestTimeout) {
+      setState(() => _startingVoice = false);
+      _showPermissionDialog(
+        title: '麦克风权限没有响应',
+        message: '厂商系统没有弹出授权窗口或迟迟没有返回结果（荣耀/华为部分机型会出现）。'
+            '请到「设置 → 应用 → 水獭管家 → 权限 → 麦克风」手动开启，'
+            '然后回来重试；也可以直接用键盘打字。',
+        openSettings: true,
+      );
+      return;
+    }
     if (perm == MicPermissionState.permanentlyDenied) {
       setState(() => _startingVoice = false);
       _showPermissionDialog(
@@ -115,6 +143,48 @@ class _OtterChatPageState extends ConsumerState<OtterChatPage> {
       return;
     }
 
+    final asrConfig = ref.read(asrConfigProvider);
+    if (asrConfig.usable) {
+      await _startCloudAsr(asrConfig.apiKey);
+    } else {
+      await _startSystemStt();
+    }
+  }
+
+  /// 火山引擎云端流式识别
+  Future<void> _startCloudAsr(String apiKey) async {
+    final asr = ref.read(volcAsrServiceProvider);
+    final ok = await asr.start(
+      apiKey: apiKey,
+      onResult: (r) {
+        if (!mounted) return;
+        if (!r.ok) {
+          _sttFailed = true;
+          setState(() => _listening = false);
+          _toast(r.error ?? '语音识别失败');
+          return;
+        }
+        if (r.text.isEmpty) return;
+        _input.value = TextEditingValue(
+          text: r.text,
+          selection: TextSelection.collapsed(offset: r.text.length),
+        );
+        if (r.isFinal) {
+          setState(() => _listening = false);
+          _send();
+        }
+      },
+    );
+    if (!mounted) return;
+    setState(() {
+      _startingVoice = false;
+      _cloudListening = ok;
+      _listening = ok && !_sttFailed;
+    });
+  }
+
+  /// 系统语音识别（兜底）
+  Future<void> _startSystemStt() async {
     final ok = await _voice.startListening(
       onResult: (text, isFinal) {
         if (!mounted || text.isEmpty) return;
@@ -133,15 +203,60 @@ class _OtterChatPageState extends ConsumerState<OtterChatPage> {
       },
       onError: (msg) {
         if (!mounted) return;
+        _sttFailed = true;
         setState(() => _listening = false);
-        _toast(msg);
+        if (msg.contains('语音服务连接失败') ||
+            msg.contains('没有可用的语音识别服务') ||
+            msg.contains('响应超时') ||
+            msg.contains('启动超时')) {
+          _showSttServiceDialog(msg);
+        } else {
+          _toast(msg);
+        }
       },
     );
 
     if (!mounted) return;
     setState(() {
       _startingVoice = false;
-      _listening = ok;
+      _cloudListening = false;
+      _listening = ok && !_sttFailed;
+    });
+  }
+
+  /// 语音服务不可用时的引导：给出可操作的解决路径，而不是一闪而过的提示。
+  void _showSttServiceDialog(String detail) {
+    showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('语音识别暂时用不了'),
+        content: Text(
+          '$detail\n\n'
+          '小獭的语音输入走的是手机自带的语音识别服务。国内设备常见原因是'
+          '系统默认服务连不上。你可以：\n'
+          '1. 确认手机已联网；\n'
+          '2. 点「语音设置」，安装并启用支持中文的语音输入法'
+          '（讯飞、百度、搜狗或厂商自带语音）；\n'
+          '3. 在「设置 → 云端语音识别」配置火山引擎 Key，绕开系统服务；\n'
+          '4. 或直接用键盘打字，小獭一样能听懂～',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('用键盘输入'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('语音设置'),
+          ),
+        ],
+      ),
+    ).then((go) async {
+      if (go != true) return;
+      final ok = await _voice.openVoiceInputSettings();
+      if (!ok && mounted) {
+        _toast('没能打开系统设置，请到「设置 → 系统 → 语音输入」里手动开启');
+      }
     });
   }
 

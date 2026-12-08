@@ -197,55 +197,106 @@ class _SummaryCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
+    final negative = stats.balanceCents < 0;
     return Container(
-      padding: const EdgeInsets.all(18),
+      width: double.infinity,
+      padding: const EdgeInsets.fromLTRB(20, 18, 20, 20),
       decoration: BoxDecoration(
-        gradient: LinearGradient(
+        borderRadius: BorderRadius.circular(AppRadius.lg),
+        gradient: const LinearGradient(
           begin: Alignment.topLeft,
           end: Alignment.bottomRight,
-          colors: [
-            AppColors.seed.withValues(alpha: 0.14),
-            AppColors.seed.withValues(alpha: 0.04),
-          ],
+          colors: [AppColors.gradientStart, AppColors.gradientEnd],
         ),
-        borderRadius: BorderRadius.circular(18),
-        border: Border.all(color: AppColors.seed.withValues(alpha: 0.2)),
+        boxShadow: AppShadows.soft(context),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Row(
             children: [
-              Text('收入 ${fmtCents(stats.incomeCents)}',
-                  style: const TextStyle(
-                      fontSize: 13.5,
-                      fontWeight: FontWeight.w700,
-                      color: AppColors.success)),
-              const SizedBox(width: 16),
-              Text('支出 ${fmtCents(stats.expenseCents)}',
-                  style: const TextStyle(
-                      fontSize: 13.5,
-                      fontWeight: FontWeight.w700,
-                      color: AppColors.seed)),
-              const Spacer(),
-              Text('${stats.count} 笔',
+              Icon(Icons.account_balance_wallet_rounded,
+                  size: 16, color: Colors.white.withValues(alpha: 0.9)),
+              const SizedBox(width: 6),
+              Text('本期结余',
                   style: TextStyle(
-                      fontSize: 12.5, color: scheme.onSurfaceVariant)),
+                      fontSize: 12.5,
+                      fontWeight: FontWeight.w600,
+                      color: Colors.white.withValues(alpha: 0.9))),
+              const Spacer(),
+              Text('${stats.count} 笔记录',
+                  style: TextStyle(
+                      fontSize: 12, color: Colors.white.withValues(alpha: 0.8))),
             ],
           ),
-          const SizedBox(height: 10),
+          const SizedBox(height: 8),
           Text(
-            '结余 ${stats.balanceCents < 0 ? '-' : ''}${fmtCents(stats.balanceCents.abs())}',
-            style: Theme.of(context).textTheme.headlineMedium?.copyWith(
-                  fontWeight: FontWeight.w800,
-                  color: stats.balanceCents < 0
-                      ? AppColors.danger
-                      : AppColors.seed,
+            '${negative ? '-' : ''}${fmtCents(stats.balanceCents.abs())}',
+            style: const TextStyle(
+              fontSize: 34,
+              fontWeight: FontWeight.w800,
+              color: Colors.white,
+              letterSpacing: -1,
+              fontFeatures: [FontFeature.tabularFigures()],
+            ),
+          ),
+          const SizedBox(height: 16),
+          Row(
+            children: [
+              Expanded(
+                child: _miniStat(
+                  icon: Icons.arrow_downward_rounded,
+                  label: '收入',
+                  value: fmtCents(stats.incomeCents),
+                  color: const Color(0xFFDCFCE7),
                 ),
+              ),
+              Container(
+                width: 1,
+                height: 34,
+                color: Colors.white.withValues(alpha: 0.3),
+              ),
+              Expanded(
+                child: _miniStat(
+                  icon: Icons.arrow_upward_rounded,
+                  label: '支出',
+                  value: fmtCents(stats.expenseCents),
+                  color: const Color(0xFFFFE4D4),
+                ),
+              ),
+            ],
           ),
         ],
       ),
+    );
+  }
+
+  Widget _miniStat({
+    required IconData icon,
+    required String label,
+    required String value,
+    required Color color,
+  }) {
+    return Row(
+      children: [
+        Icon(icon, size: 16, color: color),
+        const SizedBox(width: 8),
+        Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(label,
+                style: TextStyle(
+                    fontSize: 11.5, color: Colors.white.withValues(alpha: 0.8))),
+            const SizedBox(height: 2),
+            Text(value,
+                style: TextStyle(
+                    fontSize: 14,
+                    fontWeight: FontWeight.w700,
+                    color: color,
+                    fontFeatures: const [FontFeature.tabularFigures()])),
+          ],
+        ),
+      ],
     );
   }
 }
@@ -403,6 +454,57 @@ class _ExpenseTile extends ConsumerWidget {
 
 // --------------------------------------------------------------- 记一笔
 
+/// 记账分类卡片（图标 + 文字，选中态明确）
+class _CategoryTile extends StatelessWidget {
+  const _CategoryTile({
+    required this.category,
+    required this.selected,
+    required this.onTap,
+  });
+
+  final ExpenseCategory category;
+  final bool selected;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    return GestureDetector(
+      onTap: onTap,
+      child: AnimatedContainer(
+        duration: const Duration(milliseconds: 160),
+        width: 72,
+        padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 4),
+        decoration: BoxDecoration(
+          borderRadius: BorderRadius.circular(AppRadius.sm),
+          color: selected
+              ? category.color.withValues(alpha: isDark ? 0.22 : 0.12)
+              : (isDark ? const Color(0xFF22252C) : const Color(0xFFF7F5F2)),
+          border: Border.all(
+            color: selected ? category.color : Colors.transparent,
+            width: selected ? 1.5 : 1,
+          ),
+        ),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(category.icon,
+                size: 22, color: selected ? category.color : category.color.withValues(alpha: 0.75)),
+            const SizedBox(height: 5),
+            Text(category.label,
+                style: TextStyle(
+                    fontSize: 12,
+                    fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
+                    color: selected
+                        ? (isDark ? Colors.white : category.color)
+                        : (isDark ? Colors.white70 : const Color(0xFF5B534D)))),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
 Future<void> _showAddSheet(BuildContext context, WidgetRef ref) async {
   await showModalBottomSheet<void>(
     context: context,
@@ -509,29 +611,16 @@ class _AddRecordSheetState extends ConsumerState<_AddRecordSheet> {
             ),
           ),
           const SizedBox(height: 14),
-          // 分类
+          // 分类（图标卡片网格，点选更快更清晰）
           Wrap(
-            spacing: 8,
-            runSpacing: 8,
+            spacing: 10,
+            runSpacing: 10,
             children: [
               for (final c in _cats)
-                ChoiceChip(
-                  label: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Icon(c.icon, size: 15, color: c.color),
-                      const SizedBox(width: 4),
-                      Text(c.label),
-                    ],
-                  ),
+                _CategoryTile(
+                  category: c,
                   selected: _category == c.code,
-                  selectedColor: c.color.withValues(alpha: 0.18),
-                  labelStyle: TextStyle(
-                      color: _category == c.code ? c.color : null,
-                      fontWeight:
-                          _category == c.code ? FontWeight.w700 : FontWeight.w400),
-                  showCheckmark: false,
-                  onSelected: (_) => setState(() => _category = c.code),
+                  onTap: () => setState(() => _category = c.code),
                 ),
             ],
           ),
