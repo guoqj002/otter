@@ -19,6 +19,10 @@ class AppColors {
   static const danger = Color(0xFFEF4444);
   static const info = Color(0xFF3B82F6);
 
+  /// 财务语义色（中国惯例：收入红、支出绿）
+  static const income = Color(0xFFEF4444);
+  static const expense = Color(0xFF16A34A);
+
   /// 品牌渐变（头部 / 强调卡片用）
   static const gradientStart = Color(0xFFF7A04C);
   static const gradientEnd = Color(0xFFEC7730);

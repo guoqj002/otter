@@ -53,11 +53,11 @@ Map<String, ExpenseCategory> get kCategoryMap => {
       for (final c in [...kExpenseCategories, ...kIncomeCategories]) c.code: c,
     };
 
-/// 支出主色（橙）
-Color get expenseColor => AppColors.seed;
+/// 支出主色（绿，中国财务惯例）
+Color get expenseColor => AppColors.expense;
 
-/// 收入主色（绿）
-Color get incomeColor => AppColors.success;
+/// 收入主色（红，中国财务惯例）
+Color get incomeColor => AppColors.income;
 
 /// 金额展示：分 → ¥x.xx
 String fmtCents(int cents) {

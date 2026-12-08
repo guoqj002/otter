@@ -261,8 +261,8 @@ class _IncomeExpensePie extends StatelessWidget {
                       color: empty
                           ? scheme.onSurfaceVariant
                           : (stats.balanceCents < 0
-                              ? AppColors.danger
-                              : AppColors.success),
+                              ? AppColors.expense
+                              : AppColors.income),
                       fontFeatures: const [FontFeature.tabularFigures()],
                     ),
                   ),
@@ -276,13 +276,13 @@ class _IncomeExpensePie extends StatelessWidget {
           mainAxisAlignment: MainAxisAlignment.center,
           children: [
             _LegendItem(
-              color: AppColors.success,
+              color: AppColors.income,
               label: '收入',
               value: fmtCents(stats.incomeCents),
             ),
             const SizedBox(width: 22),
             _LegendItem(
-              color: AppColors.seed,
+              color: AppColors.expense,
               label: '支出',
               value: fmtCents(stats.expenseCents),
             ),
@@ -320,10 +320,11 @@ class _LegendItem extends StatelessWidget {
                 fontSize: 12.5,
                 color: Theme.of(context).colorScheme.onSurfaceVariant)),
         Text(value,
-            style: const TextStyle(
+            style: TextStyle(
                 fontSize: 13.5,
                 fontWeight: FontWeight.w700,
-                fontFeatures: [FontFeature.tabularFigures()])),
+                color: color,
+                fontFeatures: const [FontFeature.tabularFigures()])),
       ],
     );
   }
@@ -359,13 +360,13 @@ class _DonutPainter extends CustomPainter {
     final expenseSweep = math.pi * 2 - incomeSweep;
     const start = -math.pi / 2;
 
-    // 从 12 点方向顺时针：先收入（绿），再支出（橙）
+    // 从 12 点方向顺时针：先收入（红），再支出（绿）
     if (incomeSweep > gap * 2) {
-      paint.color = AppColors.success;
+      paint.color = AppColors.income;
       canvas.drawArc(rect, start + gap / 2, incomeSweep - gap, false, paint);
     }
     if (expenseSweep > gap * 2) {
-      paint.color = AppColors.seed;
+      paint.color = AppColors.expense;
       canvas.drawArc(rect, start + incomeSweep + gap / 2, expenseSweep - gap,
           false, paint);
     }

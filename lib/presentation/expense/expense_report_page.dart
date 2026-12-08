@@ -222,7 +222,7 @@ class _ReportSummaryCard extends StatelessWidget {
             child: _AmountBlock(
                 label: '收入',
                 cents: stats.incomeCents,
-                color: AppColors.success),
+                color: AppColors.income),
           ),
           Container(
               width: 1,
@@ -232,7 +232,7 @@ class _ReportSummaryCard extends StatelessWidget {
             child: _AmountBlock(
                 label: '支出',
                 cents: stats.expenseCents,
-                color: AppColors.seed),
+                color: AppColors.expense),
           ),
           Container(
               width: 1,
@@ -242,9 +242,10 @@ class _ReportSummaryCard extends StatelessWidget {
             child: _AmountBlock(
                 label: '结余',
                 cents: stats.balanceCents,
+                // 中国财务惯例：结余为正用红色，为负用绿色（与收入红/支出绿语义一致）
                 color: stats.balanceCents < 0
-                    ? AppColors.danger
-                    : AppColors.success,
+                    ? AppColors.expense
+                    : AppColors.income,
                 signed: true),
           ),
         ],
@@ -331,13 +332,13 @@ class _SectionCard extends StatelessWidget {
               Row(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  _LegendDot(color: AppColors.success),
+                  _LegendDot(color: AppColors.income),
                   const SizedBox(width: 4),
                   Text('收入',
                       style: TextStyle(
                           fontSize: 11.5, color: scheme.onSurfaceVariant)),
                   const SizedBox(width: 10),
-                  _LegendDot(color: AppColors.seed),
+                  _LegendDot(color: AppColors.expense),
                   const SizedBox(width: 4),
                   Text('支出',
                       style: TextStyle(
@@ -497,7 +498,7 @@ class _TrendPainter extends CustomPainter {
             topLeft: radius,
             topRight: radius,
           ),
-          Paint()..color = AppColors.success,
+          Paint()..color = AppColors.income,
         );
       }
       // 支出柱（右）
@@ -508,7 +509,7 @@ class _TrendPainter extends CustomPainter {
             topLeft: radius,
             topRight: radius,
           ),
-          Paint()..color = AppColors.seed,
+          Paint()..color = AppColors.expense,
         );
       }
 
@@ -567,7 +568,7 @@ class _TrendPainter extends CustomPainter {
 
 // --------------------------------------------------------------- 收支日历
 
-/// 月历：每天一格，紫色=当天有支出（显示支出额），绿色=仅有收入（显示收入额）
+/// 月历：每天一格，绿色=当天有支出（显示支出额），红色=仅有收入（显示收入额）
 class _ExpenseCalendar extends StatelessWidget {
   const _ExpenseCalendar({required this.month, required this.daily});
 
@@ -619,7 +620,7 @@ class _ExpenseCalendar extends StatelessWidget {
                 width: 8,
                 height: 8,
                 decoration: BoxDecoration(
-                    color: AppColors.seed.withValues(alpha: 0.25),
+                    color: AppColors.expense.withValues(alpha: 0.25),
                     shape: BoxShape.circle)),
             const SizedBox(width: 4),
             const Text('有支出', style: TextStyle(fontSize: 11)),
@@ -628,7 +629,7 @@ class _ExpenseCalendar extends StatelessWidget {
                 width: 8,
                 height: 8,
                 decoration: BoxDecoration(
-                    color: AppColors.success.withValues(alpha: 0.25),
+                    color: AppColors.income.withValues(alpha: 0.25),
                     shape: BoxShape.circle)),
             const SizedBox(width: 4),
             const Text('仅有收入', style: TextStyle(fontSize: 11)),
@@ -651,12 +652,12 @@ class _ExpenseCalendar extends StatelessWidget {
     final Color valColor;
     final String value;
     if (has && expense > 0) {
-      bg = AppColors.seed.withValues(alpha: 0.16);
-      valColor = AppColors.seed;
+      bg = AppColors.expense.withValues(alpha: 0.16);
+      valColor = AppColors.expense;
       value = '-${_compact(expense)}';
     } else if (has && income > 0) {
-      bg = AppColors.success.withValues(alpha: 0.16);
-      valColor = AppColors.success;
+      bg = AppColors.income.withValues(alpha: 0.16);
+      valColor = AppColors.income;
       value = '+${_compact(income)}';
     } else {
       bg = Colors.transparent;
@@ -751,13 +752,13 @@ class _YearCalendar extends StatelessWidget {
         color: !has
             ? Colors.transparent
             : expense > 0
-                ? AppColors.seed.withValues(alpha: isTop ? 0.2 : 0.1)
-                : AppColors.success.withValues(alpha: 0.1),
+                ? AppColors.expense.withValues(alpha: isTop ? 0.2 : 0.1)
+                : AppColors.income.withValues(alpha: 0.1),
         borderRadius: BorderRadius.circular(10),
         border: isTop
-            ? Border.all(color: AppColors.seed, width: 1.4)
+            ? Border.all(color: AppColors.expense, width: 1.4)
             : has
-                ? Border.all(color: AppColors.seed.withValues(alpha: 0.15))
+                ? Border.all(color: AppColors.expense.withValues(alpha: 0.15))
                 : null,
       ),
       child: Column(
@@ -776,7 +777,7 @@ class _YearCalendar extends StatelessWidget {
                 style: const TextStyle(
                     fontSize: 10,
                     fontWeight: FontWeight.w600,
-                    color: AppColors.seed)),
+                    color: AppColors.expense)),
           if (income > 0)
             Text('+${_compact(income)}',
                 maxLines: 1,
@@ -784,7 +785,7 @@ class _YearCalendar extends StatelessWidget {
                 style: const TextStyle(
                     fontSize: 10,
                     fontWeight: FontWeight.w600,
-                    color: AppColors.success)),
+                    color: AppColors.income)),
         ],
       ),
     );
@@ -843,7 +844,7 @@ class _CategoryRankCard extends StatelessWidget {
                 width: 4,
                 height: 14,
                 decoration: BoxDecoration(
-                    color: isIncome ? AppColors.success : AppColors.seed,
+                    color: isIncome ? AppColors.income : AppColors.expense,
                     borderRadius: BorderRadius.circular(2)),
               ),
               const SizedBox(width: 8),
@@ -855,7 +856,7 @@ class _CategoryRankCard extends StatelessWidget {
                   style: TextStyle(
                       fontSize: 12.5,
                       fontWeight: FontWeight.w600,
-                      color: isIncome ? AppColors.success : AppColors.seed)),
+                      color: isIncome ? AppColors.income : AppColors.expense)),
             ],
           ),
           const SizedBox(height: 12),
@@ -915,8 +916,8 @@ class _CategoryRankCard extends StatelessWidget {
                             flex: e.value,
                             child: Container(
                                 color: isIncome
-                                    ? AppColors.success
-                                    : AppColors.seed),
+                                    ? AppColors.income
+                                    : AppColors.expense),
                           ),
                           if (maxVal > e.value)
                             Expanded(

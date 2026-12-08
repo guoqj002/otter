@@ -38,7 +38,13 @@ class AiProviderPreset {
       id: 'qwen',
       name: '通义千问',
       baseUrl: 'https://dashscope.aliyuncs.com/compatible-mode/v1',
-      models: ['qwen-plus', 'qwen-max', 'qwen-turbo', 'qwen-long'],
+      models: [
+        'qwen3.8-flash',
+        'qwen-plus',
+        'qwen-max',
+        'qwen-turbo',
+        'qwen-long',
+      ],
     ),
     AiProviderPreset(
       id: 'zhipu',

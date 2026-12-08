@@ -248,7 +248,7 @@ class _SummaryCard extends StatelessWidget {
                   icon: Icons.arrow_downward_rounded,
                   label: '收入',
                   value: fmtCents(stats.incomeCents),
-                  color: const Color(0xFFDCFCE7),
+                  color: AppColors.income,
                 ),
               ),
               Container(
@@ -261,7 +261,7 @@ class _SummaryCard extends StatelessWidget {
                   icon: Icons.arrow_upward_rounded,
                   label: '支出',
                   value: fmtCents(stats.expenseCents),
-                  color: const Color(0xFFFFE4D4),
+                  color: AppColors.expense,
                 ),
               ),
             ],
@@ -332,14 +332,14 @@ class _DayHeader extends StatelessWidget {
           if (incomeCents > 0) ...[
             Text('收 ${fmtCents(incomeCents)}',
                 style: const TextStyle(
-                    fontSize: 12.5, color: AppColors.success)),
+                    fontSize: 12.5, color: AppColors.income)),
             const SizedBox(width: 8),
           ],
           Text('支 ${fmtCents(expenseCents)}',
               style: TextStyle(
                   fontSize: 12.5,
                   color: expenseCents > 0
-                      ? scheme.onSurfaceVariant
+                      ? AppColors.expense
                       : scheme.onSurfaceVariant.withValues(alpha: 0.5))),
         ],
       ),
@@ -442,7 +442,7 @@ class _ExpenseTile extends ConsumerWidget {
               style: TextStyle(
                 fontSize: 15,
                 fontWeight: FontWeight.w700,
-                color: expense.isIncome ? AppColors.success : null,
+                color: expense.isIncome ? AppColors.income : AppColors.expense,
               ),
             ),
           ],

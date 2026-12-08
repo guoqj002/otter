@@ -8,6 +8,7 @@ import '../../application/providers/voice_providers.dart';
 import '../../application/services/ai_service.dart';
 import '../../application/services/otter_actions.dart';
 import '../../application/services/voice_service.dart';
+import '../../core/theme/app_theme.dart';
 
 /// 「小獭」AI 对话页：数字人家庭助手（理财 · 习惯 · 饮食）
 class OtterChatPage extends ConsumerStatefulWidget {
@@ -829,15 +830,12 @@ class _WelcomeView extends StatelessWidget {
           ),
           const SizedBox(height: 24),
           Wrap(
-            spacing: 8,
-            runSpacing: 8,
+            spacing: 10,
+            runSpacing: 10,
             alignment: WrapAlignment.center,
             children: [
               for (final s in _suggestions)
-                ActionChip(
-                  label: Text(s),
-                  onPressed: () => onPick(s),
-                ),
+                _SuggestionChip(label: s, onTap: () => onPick(s)),
             ],
           ),
         ],
@@ -849,6 +847,42 @@ class _WelcomeView extends StatelessWidget {
 // ---------------------------------------------------------------------------
 // 气泡
 // ---------------------------------------------------------------------------
+
+/// 欢迎页快捷问题按钮：白底 + 品牌橘描边 + 深色粗体，保证可读性。
+class _SuggestionChip extends StatelessWidget {
+  const _SuggestionChip({required this.label, required this.onTap});
+
+  final String label;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    return Material(
+      color: Colors.transparent,
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(AppRadius.sm),
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+          decoration: BoxDecoration(
+            color: scheme.surface,
+            borderRadius: BorderRadius.circular(AppRadius.sm),
+            border: Border.all(color: AppColors.seed.withValues(alpha: 0.45)),
+          ),
+          child: Text(
+            label,
+            style: TextStyle(
+              fontSize: 13.5,
+              fontWeight: FontWeight.w600,
+              color: scheme.onSurface,
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
 
 class _OtterAvatar extends StatelessWidget {
   const _OtterAvatar({required this.size});

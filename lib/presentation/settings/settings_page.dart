@@ -162,7 +162,7 @@ class SettingsPage extends ConsumerWidget {
                 ListTile(
                   leading: const Icon(Icons.info_outline_rounded),
                   title: const Text('版本'),
-                  trailing: Text('2.5.1',
+                  trailing: Text('2.8.1',
                       style: TextStyle(fontSize: 13, color: scheme.onSurfaceVariant)),
                 ),
               ],
@@ -637,14 +637,6 @@ class _AiSection extends ConsumerWidget {
                 ref.read(voiceTtsEnabledProvider.notifier).set(v),
           ),
           const Divider(height: 1, indent: 56),
-          ListTile(
-            leading: const Icon(Icons.mic_none_rounded),
-            title: const Text('语音识别服务'),
-            subtitle: const Text('检测中文识别是否可用，或切换系统语音服务'),
-            trailing: const Icon(Icons.unfold_more_rounded, size: 18),
-            onTap: () => _checkSttService(context, ref),
-          ),
-          const Divider(height: 1, indent: 56),
           // ---- 火山引擎云端流式识别（豆包同源方案） ----
           Builder(builder: (context) {
             final asr = ref.watch(asrConfigProvider);
@@ -680,16 +672,6 @@ class _AiSection extends ConsumerWidget {
                       onSave: (v) =>
                           ref.read(asrConfigProvider.notifier).setApiKey(v),
                     ),
-                  ),
-                  ListTile(
-                    leading: const Icon(Icons.info_outline_rounded),
-                    subtitle: const Text(
-                      '按键说话时，音频会实时上传到火山引擎识别为中文，不写入本地数据库。'
-                      '需在「语音技术控制台」开通「流式语音识别 2.0」并创建 API Key，'
-                      '不要用方舟/AI 模型的 sk- Key，服务与 Key 需在同一项目下。',
-                      style: TextStyle(fontSize: 12),
-                    ),
-                    onTap: () => _showAsrGuide(context),
                   ),
                 ],
               ],
@@ -792,100 +774,6 @@ class _AiSection extends ConsumerWidget {
             ? '已切换到自定义，请填写接口地址与模型'
             : '已切换到 ${picked.name}，请填写该服务商的 API Key'),
       ));
-  }
-
-  /// 云端语音识别开通引导
-  void _showAsrGuide(BuildContext context) {
-    showDialog<void>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('开通云端语音识别'),
-        content: const SingleChildScrollView(
-          child: Text(
-            '小獭的云端语音识别用火山引擎「流式语音识别 2.0」（豆包同源），'
-            '识别在云端完成，不依赖手机系统语音服务，只要联网就能用。\n\n'
-            '开通步骤：\n'
-            '1. 打开语音技术控制台 /speech/new/setting/activate → 开通「流式语音识别 2.0」；\n'
-            '2. 在同一项目的 /speech/new/setting/apikeys 页面创建 API Key；\n'
-            '3. 复制该 Key 填入上一项，回到小獭对话页点麦克风说话即可。\n\n'
-            '注意：这里不是方舟 Ark 模型广场，也不要填 AI 聊天用的 sk- 开头 Key；'
-            '服务与 Key 必须在同一个项目下，否则会报鉴权失败（403）。\n\n'
-            '隐私说明：说话时音频会实时上传火山引擎用于识别，'
-            '不落盘、不写入本地数据库；不使用云端时请关闭开关。',
-          ),
-        ),
-        actions: [
-          FilledButton(
-            onPressed: () => Navigator.pop(ctx),
-            child: const Text('知道了'),
-          ),
-        ],
-      ),
-    );
-  }
-
-  /// 检测系统语音识别服务，并给出可操作的引导
-  Future<void> _checkSttService(BuildContext context, WidgetRef ref) async {
-    showDialog(
-      context: context,
-      barrierDismissible: false,
-      builder: (_) => const Center(child: CircularProgressIndicator()),
-    );
-    final svc = ref.read(voiceServiceProvider);
-
-    // 荣耀/华为部分机型的系统语音服务可能长时间不返回，外层再兜一层超时，
-    // 并用 finally 保证 loading 弹窗一定关闭。
-    late final SttInfo info;
-    try {
-      info = await svc.inspectStt().timeout(const Duration(seconds: 12));
-    } catch (_) {
-      info = const SttInfo(
-        ready: false,
-        hasChineseLocale: false,
-        localeId: 'zh_CN',
-        timedOut: true,
-      );
-    } finally {
-      if (context.mounted) Navigator.pop(context);
-    }
-
-    if (!context.mounted) return;
-
-    final detail = info.timedOut
-        ? '系统语音服务响应超时（荣耀/华为部分机型会出现这种情况）。\n\n'
-            '建议二选一：\n'
-            '1. 打开「云端语音识别」并配置火山引擎 API Key，不依赖系统语音服务；\n'
-            '2. 直接用键盘打字，小獭功能不受影响。\n\n'
-            '也可以点「语音设置」尝试切换中文语音输入法。'
-        : !info.ready
-            ? '设备没有可用的语音识别服务。请点「语音设置」，安装并启用支持中文的语音输入法'
-                '（讯飞、百度、搜狗或厂商自带语音）。'
-            : info.hasChineseLocale
-                ? '语音识别服务正常，中文识别使用：${info.localeId}\n\n'
-                    '若实际使用时仍提示连接失败，多为网络或系统服务问题，可点「语音设置」更换服务。'
-                : '识别引擎可用，但设备未列出中文离线识别语言（当前用 ${info.localeId}）。\n\n'
-                    '在线识别可能仍可用；若提示连接失败，请点「语音设置」安装支持中文的语音服务。';
-
-    if (!context.mounted) return;
-    showDialog<bool>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('语音识别检测'),
-        content: Text(detail),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx, false),
-            child: const Text('关闭'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.pop(ctx, true),
-            child: const Text('语音设置'),
-          ),
-        ],
-      ),
-    ).then((go) async {
-      if (go == true) await svc.openVoiceInputSettings();
-    });
   }
 
   Future<void> _pickVoice(BuildContext context, WidgetRef ref) async {
