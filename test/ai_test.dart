@@ -1,5 +1,7 @@
 import 'package:flutter_test/flutter_test.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import 'package:fitstreak/application/providers/ai_providers.dart';
 import 'package:fitstreak/application/services/ai_service.dart';
 
 void main() {
@@ -43,6 +45,59 @@ void main() {
       expect(m.role, 'user');
       expect(m.content, '');
       expect(m.at, 0);
+    });
+  });
+
+  group('OtterActionState', () {
+    test('页面监听销毁后状态仍保留，符合非 autoDispose 预期', () {
+      final container = ProviderContainer();
+      addTearDown(container.dispose);
+      final subscription = container.listen(
+        otterActionStateProvider,
+        (_, __) {},
+        fireImmediately: true,
+      );
+      const key = 'session-1:12345:0';
+
+      container.read(otterActionStateProvider.notifier).markDone(key);
+      subscription.close();
+
+      final state = container.read(otterActionStateProvider);
+      expect(state.isDone(key), isTrue);
+      expect(state.isIgnored(key), isFalse);
+    });
+
+    test('状态按会话和消息隔离', () {
+      final container = ProviderContainer();
+      addTearDown(container.dispose);
+      final notifier = container.read(otterActionStateProvider.notifier);
+
+      notifier.markDone('session-1:100:0');
+      notifier.markIgnored('session-2:100:0');
+
+      final state = container.read(otterActionStateProvider);
+      expect(state.isDone('session-1:100:0'), isTrue);
+      expect(state.isIgnored('session-1:100:0'), isFalse);
+      expect(state.isDone('session-2:100:0'), isFalse);
+      expect(state.isIgnored('session-2:100:0'), isTrue);
+    });
+
+    test('忽略与执行互斥', () {
+      final container = ProviderContainer();
+      addTearDown(container.dispose);
+      final notifier = container.read(otterActionStateProvider.notifier);
+      const key = 'session-1:100:0';
+
+      notifier.markDone(key);
+      notifier.markIgnored(key);
+      var state = container.read(otterActionStateProvider);
+      expect(state.isDone(key), isFalse);
+      expect(state.isIgnored(key), isTrue);
+
+      notifier.markDone(key);
+      state = container.read(otterActionStateProvider);
+      expect(state.isDone(key), isTrue);
+      expect(state.isIgnored(key), isFalse);
     });
   });
 

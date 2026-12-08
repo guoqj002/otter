@@ -366,6 +366,46 @@ final chatProvider = StateNotifierProvider<ChatNotifier, ChatState>((ref) {
   return ChatNotifier(ref);
 });
 
+/// 小獭指令卡片的执行状态。
+///
+/// 不能放在页面的 State 中：底部菜单切换会重建页面，聊天记录仍在但按钮状态会丢失。
+/// key 由「会话 ID + 消息时间 + 指令序号」组成，保证不同会话互不干扰。
+class OtterActionState {
+  const OtterActionState({
+    this.done = const {},
+    this.ignored = const {},
+  });
+
+  final Set<String> done;
+  final Set<String> ignored;
+
+  bool isDone(String key) => done.contains(key);
+  bool isIgnored(String key) => ignored.contains(key);
+
+  OtterActionState markDone(String key) => OtterActionState(
+        done: {...done, key},
+        ignored: ignored.where((k) => k != key).toSet(),
+      );
+
+  OtterActionState markIgnored(String key) => OtterActionState(
+        done: done.where((k) => k != key).toSet(),
+        ignored: {...ignored, key},
+      );
+}
+
+class OtterActionStateNotifier extends StateNotifier<OtterActionState> {
+  OtterActionStateNotifier() : super(const OtterActionState());
+
+  void markDone(String key) => state = state.markDone(key);
+  void markIgnored(String key) => state = state.markIgnored(key);
+}
+
+/// 非 autoDispose：只要 App 进程存活，切换菜单 / 页面重建后状态仍然保留。
+final otterActionStateProvider =
+    StateNotifierProvider<OtterActionStateNotifier, OtterActionState>((ref) {
+  return OtterActionStateNotifier();
+});
+
 class ChatNotifier extends StateNotifier<ChatState> {
   ChatNotifier(this._ref) : super(const ChatState()) {
     _load();

@@ -22,10 +22,6 @@ class _OtterChatPageState extends ConsumerState<OtterChatPage> {
   final _input = TextEditingController();
   final _focus = FocusNode();
 
-  /// 已执行 / 已忽略的指令 key（消息序号:指令序号），仅页面内存态
-  final _done = <String>{};
-  final _ignored = <String>{};
-
   /// 语音状态：正在聆听 / 正在启动识别
   bool _listening = false;
   bool _startingVoice = false;
@@ -294,11 +290,10 @@ class _OtterChatPageState extends ConsumerState<OtterChatPage> {
     if (!ok) _toast('这台设备暂不可用语音播报');
   }
 
-  /// 切换 / 新建 / 删除会话后，清掉只属于原会话的页面临时状态
+  /// 切换 / 新建 / 删除会话后，只重置输入等页面临时状态；
+  /// 指令执行状态由全局 Provider 按会话保存，不能在这里清空。
   void _resetForSessionChange() {
     _input.clear();
-    _done.clear();
-    _ignored.clear();
     _focus.unfocus();
     _voice.stopSpeaking();
   }
@@ -316,15 +311,14 @@ class _OtterChatPageState extends ConsumerState<OtterChatPage> {
   }
 
   /// 执行一条指令
-  Future<void> _runAction(int msgIdx, int idx, OtterAction a) async {
+  Future<void> _runAction(String key, OtterAction a) async {
     try {
       final msg = await ref.read(otterActionExecutorProvider)(a);
-      setState(() => _done.add('$msgIdx:$idx'));
-      if (mounted) {
-        ScaffoldMessenger.of(context)
-          ..clearSnackBars()
-          ..showSnackBar(SnackBar(content: Text(msg)));
-      }
+      if (!mounted) return;
+      ref.read(otterActionStateProvider.notifier).markDone(key);
+      ScaffoldMessenger.of(context)
+        ..clearSnackBars()
+        ..showSnackBar(SnackBar(content: Text(msg)));
     } catch (e) {
       if (mounted) {
         ScaffoldMessenger.of(context)
@@ -338,6 +332,7 @@ class _OtterChatPageState extends ConsumerState<OtterChatPage> {
   Widget build(BuildContext context) {
     final config = ref.watch(aiConfigProvider);
     final chat = ref.watch(chatProvider);
+    final actionState = ref.watch(otterActionStateProvider);
     final ttsOn = ref.watch(voiceTtsEnabledProvider);
     // 监听音色：provider 未创建时 voiceService 里的音色不会被下发，朗读仍是系统默认声
     ref.watch(voiceStyleProvider);
@@ -425,6 +420,8 @@ class _OtterChatPageState extends ConsumerState<OtterChatPage> {
                           : (OtterAction.stripBlocks(m.content).isEmpty
                               ? '好的，主人～确认一下下面的操作：'
                               : OtterAction.stripBlocks(m.content));
+                      String actionKey(int actionIndex) =>
+                          '${chat.activeId}:${m.at}:$actionIndex';
                       return Column(
                         crossAxisAlignment: CrossAxisAlignment.stretch,
                         children: [
@@ -437,11 +434,12 @@ class _OtterChatPageState extends ConsumerState<OtterChatPage> {
                             for (var k = 0; k < actions.length; k++)
                               _ActionCard(
                                 action: actions[k],
-                                done: _done.contains('$idx:$k'),
-                                ignored: _ignored.contains('$idx:$k'),
-                                onRun: () => _runAction(idx, k, actions[k]),
-                                onIgnore: () =>
-                                    setState(() => _ignored.add('$idx:$k')),
+                                done: actionState.isDone(actionKey(k)),
+                                ignored: actionState.isIgnored(actionKey(k)),
+                                onRun: () => _runAction(actionKey(k), actions[k]),
+                                onIgnore: () => ref
+                                    .read(otterActionStateProvider.notifier)
+                                    .markIgnored(actionKey(k)),
                               ),
                         ],
                       );
